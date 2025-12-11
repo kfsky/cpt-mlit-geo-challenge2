@@ -1,0 +1,11 @@
+defaults:
+  - model: lgbm
+  - run: default
+  - features: default
+  - paths: default
+
+exp_name: exp001
+target: money_room
+run_name: _${target}
+train_csv: ${paths.input}/train.csv
+test_csv: ${paths.input}/test.csv

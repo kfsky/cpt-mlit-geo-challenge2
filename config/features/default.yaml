@@ -1,0 +1,18 @@
+blocks:
+  - _target_: src.features.features_blocks.ContinuousBlock
+    columns:
+      - XXX
+
+  - _target_: src.features.features_blocks.CountEncodingBlock
+    _partial_: true
+    columns:
+      - XXX
+
+  - _target_: src.features.features_blocks.OneHotEncodingBlock
+    count_limit: 100
+    columns:
+      - XXX
+
+  - _target_: src.features.features_blocks.StringLengthBlock
+    columns:
+      - XXX

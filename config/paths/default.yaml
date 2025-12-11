@@ -1,0 +1,10 @@
+input: ${hydra:runtime.cwd}/input
+output: ${hydra:runtime.cwd}/output/${exp_name}
+submission: ${hydra:runtime.cwd}/output/${exp_name}/submission
+feature: ${hydra:runtime.cwd}/output/${exp_name}/feature
+notebook: ${hydra:runtime.cwd}/output/${exp_name}/notebook
+exp: ${hydra:runtime.cwd}/output/${exp_name}/exp
+preds: ${hydra:runtime.cwd}/output/${exp_name}/preds
+cols: ${hydra:runtime.cwd}/output/${exp_name}/cols
+trained: ${hydra:runtime.cwd}/output/${exp_name}/trained
+reports: ${hydra:runtime.cwd}/output/${exp_name}/reports

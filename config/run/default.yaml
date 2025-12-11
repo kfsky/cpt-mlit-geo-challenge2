@@ -1,0 +1,12 @@
+feature_select_method: tree_importance
+feature_select_fold: 5
+feature_select_num: 500
+folds: 5
+seeds:
+  - 71
+  - 72
+  - 73
+
+fit:
+  early_stopping_rounds: 100
+  verbose: 1000
