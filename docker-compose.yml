@@ -1,0 +1,90 @@
+version: '3.8'
+
+services:
+  ml-env:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cpt-template:latest
+    container_name: cpt-template-dev
+    
+    # GPU設定
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+    # 環境変数
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONPATH=/app
+    
+    # ボリュームマウント
+    volumes:
+      - .:/app
+      - ./inputs:/app/inputs
+      - ./outputs:/app/outputs
+      - ./notebooks:/app/notebooks
+      - ./config:/app/config
+      - ./tests:/app/tests
+    
+    # ポート設定（Jupyter用）
+    ports:
+      - "8888:8888"
+    
+    # 作業ディレクトリ
+    working_dir: /app
+    
+    # インタラクティブモード
+    stdin_open: true
+    tty: true
+    
+    # コンテナの起動を維持
+    command: tail -f /dev/null
+
+  # Jupyter Notebook専用サービス
+  jupyter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cpt-template:latest
+    container_name: cpt-template-jupyter
+    
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - PYTHONPATH=/app
+    
+    volumes:
+      - .:/app
+      - ./inputs:/app/inputs
+      - ./outputs:/app/outputs
+      - ./notebooks:/app/notebooks
+      - ./config:/app/config
+    
+    ports:
+      - "8889:8888"
+    
+    working_dir: /app
+    
+    command: >
+      bash -c "
+        uv run jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password=''
+      "
+
+volumes:
+  # データ永続化用ボリューム（必要に応じて）
+  data:
+    driver: local

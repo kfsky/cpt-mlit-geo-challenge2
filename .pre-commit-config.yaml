@@ -1,0 +1,31 @@
+repos:
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        description: "Run 'mypy' for static type checking"
+        entry: uv run --frozen mypy .
+        language: python
+        types_or: [python, pyi]
+        require_serial: true
+        pass_filenames: false
+
+      - id: ruff
+        name: ruff
+        description: "Run 'ruff' for extremely fast Python linting"
+        entry: uv run --frozen ruff check --force-exclude
+        language: python
+        types_or: [python, pyi]
+        args: []
+        require_serial: true
+        additional_dependencies: []
+
+      - id: ruff-format
+        name: ruff-format
+        description: "Run 'ruff format' for extremely fast Python formatting"
+        entry: uv run --frozen ruff format --force-exclude
+        language: python
+        types_or: [python, pyi]
+        args: []
+        require_serial: true
+        additional_dependencies: []

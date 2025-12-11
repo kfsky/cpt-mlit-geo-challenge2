@@ -1,0 +1,88 @@
+# Git関連
+.git
+.gitignore
+
+# Docker関連
+Dockerfile*
+docker-compose*
+.dockerignore
+
+# Python関連
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Jupyter関連
+.ipynb_checkpoints/
+*.ipynb
+
+# 開発環境
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS関連
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ログファイル
+*.log
+logs/
+
+# 一時ファイル
+tmp/
+temp/
+
+# 出力ファイル（必要に応じて調整）
+outputs/
+models/
+checkpoints/
+
+# 環境設定
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# テスト関連
+.coverage
+.pytest_cache/
+.tox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# ドキュメント
+docs/_build/
+README.md
+DOCKER_SETUP.md
+
+# その他の不要ファイル
+*.bak
+*.tmp
