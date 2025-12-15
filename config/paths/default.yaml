@@ -1,4 +1,4 @@
-input: ${hydra:runtime.cwd}/input
+input: ${hydra:runtime.cwd}/inputs
 output: ${hydra:runtime.cwd}/output/${exp_name}
 submission: ${hydra:runtime.cwd}/output/${exp_name}/submission
 feature: ${hydra:runtime.cwd}/output/${exp_name}/feature

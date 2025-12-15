@@ -1,18 +1,216 @@
 blocks:
   - _target_: src.features.features_blocks.ContinuousBlock
     columns:
-      - XXX
+      - total_floor_area
+      - building_area
+      - floor_count
+      - basement_floor_count
+      - building_land_area
+      - land_area_all
+      - unit_area_min
+      - unit_area_max
+      - flg_new
+      - area_value
 
   - _target_: src.features.features_blocks.CountEncodingBlock
     _partial_: true
     columns:
-      - XXX
+      - building_type
+      - building_structure
+      - building_land_chimoku
+      - land_youto
+      - land_toshi
+      - land_chisei
+      - land_area_kind
+      - land_road_cond
+      - building_area_kind
+      - management_form
+      - reform_exterior
+      - floor_plan_code
+      - reform_wet_area
+      - reform_interior
+      - bukken_type
+      - flg_investment
+      - house_kanrinin
+      - snapshot_window_angle
+      - madori_kind_all
+      - money_kyoueki_tax
+      - parking_money_tax
+      - parking_kubun
+      - genkyo_code
+      - usable_status
+      - parking_keiyaku
+      - money_hoshou_company
 
   - _target_: src.features.features_blocks.OneHotEncodingBlock
     count_limit: 100
     columns:
-      - XXX
+      - building_type
+      - building_structure
+      - building_land_chimoku
+      - land_youto
+      - land_toshi
+      - land_chisei
+      - land_area_kind
+      - land_road_cond
+      - building_area_kind
+      - management_form
+      - reform_exterior
+      - floor_plan_code
+      - reform_wet_area
+      - reform_interior
+      - bukken_type
+      - flg_investment
+      - house_kanrinin
+      - snapshot_window_angle
+      - madori_kind_all
+      - money_kyoueki_tax
+      - parking_money_tax
+      - parking_kubun
+      - genkyo_code
+      - usable_status
+      - parking_keiyaku
 
-  - _target_: src.features.features_blocks.StringLengthBlock
-    columns:
-      - XXX
+  - _target_: src.features.features_blocks.BuildYearBlock
+    target_column: target_ym
+    build_column: year_built
+
+  - _target_: src.features.features_blocks.UsableDateBlock
+
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_common_area_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_exterior_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_wet_area_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_interior_date
+
+  # mapping_groupでの集約特徴量
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: building_land_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: land_area_all
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: building_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: total_floor_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: land_kenpei
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: land_youseki
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: balcony_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: unit_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: snapshot_land_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: snapshot_land_shidou
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: house_area
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: walk_distance1
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: walk_distance2
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_column: empty_number
+    agg_funcs: [mean, std, min, max]
+
+  # ArithmeticCrossBlock: col_fe間の四則演算
+  # col_fe = ['house_area',  'walk_distance1', 'parking_money', 'unit_area', 'money_kyoueki']
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: walk_distance1
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: parking_money
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: parking_money
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: parking_money
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: parking_money
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: unit_area
+    column2: money_kyoueki

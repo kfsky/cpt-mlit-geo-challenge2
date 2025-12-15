@@ -1,23 +1,20 @@
 import os
 
 import matplotlib.pyplot as plt
-import mlflow
 import numpy as np
-import pandas as pd
+import polars as pl
 import seaborn as sns
+import wandb
 from loguru import logger
-from matplotlib import rcParams
 from omegaconf import DictConfig
 from sklearn import inspection
 from sklearn.metrics import make_scorer
 
 from src.core.utils import Serializer
 
-rcParams['font.family'] = 'Noto Sans CJK JP'
-
 
 class Runner:
-    def __init__(self, cfg: DictConfig, run_params, model_params, fit_params, model, features, use_mlflow=False):
+    def __init__(self, cfg: DictConfig, run_params, model_params, fit_params, model, features, use_wandb=False):
         """
         :param cfg: Hydra DictConfig
         :param run_params: {"metrics": optimized_f1,
@@ -56,7 +53,7 @@ class Runner:
         self.seeds = run_params["seeds"] if run_params["seeds"] is not None else [71]
         self.oof = None
         self.preds = None
-        self.use_mlflow = use_mlflow
+        self.use_wandb = use_wandb
 
         # save log
         logger.info(f'exp_name : {cfg.exp_name}')
@@ -71,15 +68,19 @@ class Runner:
         logger.info(f"model params : {model_params}")
         logger.info(f"fit params: {fit_params}")
 
-        # save mlflow
-        if self.use_mlflow:
-            mlflow.set_experiment(cfg.exp_name)
-            mlflow.start_run(run_name=self.run_name)
-            mlflow.log_param('model_name', model.__name__)
-            mlflow.log_param('metrics', run_params['metrics'].__name__)
-            mlflow.log_param('cv', run_params['cv'].__name__)
-            mlflow.log_param(model_params)
-            mlflow.log_param(fit_params)
+        # save wandb
+        if self.use_wandb:
+            wandb.init(
+                project=cfg.exp_name,
+                name=self.run_name,
+                config={
+                    "model_name": model.__name__,
+                    "metrics": run_params['metrics'].__name__,
+                    "cv": run_params['cv'].__name__,
+                    "model_params": model_params,
+                    "fit_params": fit_params,
+                }
+            )
 
     def build_model(self, seed, i_fold):
         model_name = f'{self.cfg.paths.trained}/SEED{seed}_FOLD{i_fold}{self.run_name}'
@@ -108,8 +109,8 @@ class Runner:
         train_x = self.load_x_train()
         train_y = self.load_y_train()
         tr_idx, va_idx = self.load_index_fold(seed, i_fold)
-        tr_x, tr_y = train_x.values[tr_idx], train_y.values[tr_idx]
-        va_x, va_y = train_x.values[va_idx], train_y.values[va_idx]
+        tr_x, tr_y = train_x[tr_idx].to_pandas(), train_y.to_numpy()[tr_idx]
+        va_x, va_y = train_x[va_idx].to_pandas(), train_y.to_numpy()[va_idx]
 
         model = self.build_model(seed, i_fold)
         model.fit(tr_x, tr_y, va_x, va_y)
@@ -119,8 +120,8 @@ class Runner:
         score = self.get_score(np.expm1(va_y), np.expm1(va_pred))
         logger.info(f"{self.exp_run_name} - SEED:{seed}, FOLD:{i_fold} >>> {score:.4f}")
 
-        if self.use_mlflow:
-            mlflow.log_metric(f'seed{seed}-fold{i_fold}', score)
+        if self.use_wandb:
+            wandb.log({f'seed{seed}-fold{i_fold}': score})
 
         return model, va_idx, va_pred, score
 
@@ -148,17 +149,17 @@ class Runner:
             preds = preds[order]
             preds_seeds.append(preds)
             # 25の倍数にする処理をいれてスコア算出
-            score = self.get_score(np.expm1(train_y), np.expm1(preds))
+            score = self.get_score(np.expm1(train_y.to_numpy()), np.expm1(preds))
             logger.info(f'{self.exp_run_name} = SEED:{seed} - score: {score:.4f}')
 
         oof = np.median(preds_seeds, axis=0)  # maeなので変更
-        score = self.get_score(np.expm1(train_y), np.expm1(oof))
+        score = self.get_score(np.expm1(train_y.to_numpy()), np.expm1(oof))
         Serializer.dump(oof, f'{self.cfg.paths.preds}/oof{self.run_name}.pkl')
         logger.info(f'{self.exp_run_name} - end training cv - score: {score:.4f}')
 
-        if self.use_mlflow:
-            mlflow.log_metric('overall_score', score)
-            mlflow.end_run()
+        if self.use_wandb:
+            wandb.log({'overall_score': score})
+            wandb.finish()
 
         self.oof = oof
 
@@ -174,7 +175,7 @@ class Runner:
                 logger.info(f'{self.exp_run_name} >>> SEED:{seed}, FOLD:{i_fold}')
                 model = self.build_model(seed, i_fold)
                 model.load_model()
-                pred = model.predict(test_x.values)
+                pred = model.predict(test_x.to_pandas())
                 preds.append(pred)
             preds = np.median(preds, axis=0)  # maeなので変更
             preds_seeds.append(preds)
@@ -190,22 +191,7 @@ class Runner:
         fold = self.cv(train_x, train_y, self.folds, seed)
         return fold[i_fold]
 
-    def load_x_train(self):
-        file_path = os.path.join(self.cfg.paths.cols, f"cols{self.run_name}.pkl")
-        if os.path.isfile(file_path):
-            cols = Serializer.load(file_path)
-        else:
-            cols = self.get_features_name()
-            Serializer.dump(cols, file_path)
-        num = self.run_params["feature_select_num"]
-        num = num if num is not None else (cols)
-        cols = cols[:num]
-        return self.features["train_x"][cols]
-
-    def load_y_train(self):
-        return self.features["train_y"]
-
-    def load_x_test(self):
+    def load_x_train(self) -> pl.DataFrame:
         file_path = os.path.join(self.cfg.paths.cols, f"cols{self.run_name}.pkl")
         if os.path.isfile(file_path):
             cols = Serializer.load(file_path)
@@ -215,12 +201,27 @@ class Runner:
         num = self.run_params["feature_select_num"]
         num = num if num is not None else len(cols)
         cols = cols[:num]
-        return self.features["test_x"][cols]
+        return self.features["train_x"].select(cols)
+
+    def load_y_train(self) -> pl.Series:
+        return self.features["train_y"]
+
+    def load_x_test(self) -> pl.DataFrame:
+        file_path = os.path.join(self.cfg.paths.cols, f"cols{self.run_name}.pkl")
+        if os.path.isfile(file_path):
+            cols = Serializer.load(file_path)
+        else:
+            cols = self.get_features_name()
+            Serializer.dump(cols, file_path)
+        num = self.run_params["feature_select_num"]
+        num = num if num is not None else len(cols)
+        cols = cols[:num]
+        return self.features["test_x"].select(cols)
 
     def get_features_name(self):
         if self.run_params["feature_select_method"] is None:
             train_x = self.features["train_x"]
-            cols = train_x.columns.to_list()
+            cols = train_x.columns
         elif self.run_params["feature_select_method"] == "tree_importance":
             imp_df = self.tree_importance()
             cols = imp_df["column"].to_list()
@@ -234,7 +235,7 @@ class Runner:
 
         return cols
 
-    def tree_importance(self):
+    def tree_importance(self) -> pl.DataFrame:
         """
         get GBDT feature importance
         :return: importance df
@@ -243,26 +244,28 @@ class Runner:
         train_x = self.features["train_x"]
         train_y = self.features["train_y"]
 
-        feature_importance_df = pd.DataFrame()
+        feature_importance_dfs = []
         fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
         for i, (tr_idx, va_idx) in enumerate(fold_idx):
             print(f"fold {i} >>>>>")
-            tr_x, va_x = train_x.values[tr_idx], train_x.values[va_idx]
-            tr_y, va_y = train_y.values[tr_idx], train_y.values[va_idx]
+            tr_x, va_x = train_x[tr_idx].to_pandas(), train_x[va_idx].to_pandas()
+            tr_y, va_y = train_y.to_numpy()[tr_idx], train_y.to_numpy()[va_idx]
 
             model = self.build_model(seed=2021, i_fold=i)
             model.fit(tr_x, tr_y, va_x, va_y)
 
-            _df = pd.DataFrame()
-            _df['feature_importance'] = model.model.feature_importances_
-            _df['column'] = train_x.columns
-            _df['fold'] = i + 1
-            feature_importance_df = pd.concat([feature_importance_df, _df], axis=0, ignore_index=True)
+            _df = pl.DataFrame({
+                'feature_importance': model.model.feature_importances_,
+                'column': train_x.columns,
+                'fold': [i + 1] * len(train_x.columns)
+            })
+            feature_importance_dfs.append(_df)
 
+        feature_importance_df = pl.concat(feature_importance_dfs)
         imp_df = self._get_importance_df(feature_importance_df, name)
         return imp_df
 
-    def permutation_importance(self):
+    def permutation_importance(self) -> pl.DataFrame:
         """
         get permutation importance
         :return: importance df
@@ -271,17 +274,16 @@ class Runner:
         get_score = make_scorer(self.metrics)
         train_x = self.features["train_x"]
         train_y = self.features["train_y"]
-        feature_importance_df = pd.DataFrame()
+        feature_importance_dfs = []
         fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
         for i, (tr_idx, va_idx) in enumerate(fold_idx):
             print(f"fold {i} >>>>>")
-            tr_x, va_x = train_x.values[tr_idx], train_x.values[va_idx]
-            tr_y, va_y = train_y.values[tr_idx], train_y.values[va_idx]
+            tr_x, va_x = train_x[tr_idx].to_pandas(), train_x[va_idx].to_pandas()
+            tr_y, va_y = train_y.to_numpy()[tr_idx], train_y.to_numpy()[va_idx]
 
             model = self.build_model(seed=2021, i_fold=i)
             model.fit(tr_x, tr_y, va_x, va_y)
 
-            _df = pd.DataFrame()
             result = inspection.permutation_importance(
                 estimator=model.model,
                 X=va_x, y=va_y,
@@ -290,35 +292,49 @@ class Runner:
                 n_jobs=-1,
                 random_state=2021
             )
-            _df['feature_importance'] = result["importances_mean"]
-            _df['column'] = train_x.columns
-            _df['fold'] = i + 1
-            feature_importance_df = pd.concat([feature_importance_df, _df], axis=0, ignore_index=True)
+            _df = pl.DataFrame({
+                'feature_importance': result["importances_mean"],
+                'column': train_x.columns,
+                'fold': [i + 1] * len(train_x.columns)
+            })
+            feature_importance_dfs.append(_df)
 
+        feature_importance_df = pl.concat(feature_importance_dfs)
         imp_df = self._get_importance_df(feature_importance_df, name)
         return imp_df
 
-    def _get_importance_df(self, feature_importance_df, name):
-        order = feature_importance_df.groupby('column').sum()[['feature_importance']]
-        order = order.sort_values('feature_importance', ascending=False).index[:50]
+    def _get_importance_df(self, feature_importance_df: pl.DataFrame, name: str) -> pl.DataFrame:
+        # Get top 50 columns by sum of feature_importance
+        order_df = feature_importance_df.group_by('column').agg(
+            pl.col('feature_importance').sum()
+        ).sort('feature_importance', descending=True).head(50)
+        order = order_df['column'].to_list()
+
+        # Convert to pandas for seaborn plotting
+        plot_df = feature_importance_df.to_pandas()
         fig, ax = plt.subplots(figsize=(12, max(4, len(order) * .2)))
         sns.boxenplot(
-            data=feature_importance_df,
+            data=plot_df,
             y='column',
             x='feature_importance',
             order=order,
             ax=ax,
-            palette='viridis'
+            hue='column',
+            palette='viridis',
+            legend=False
         )
         ax.grid()
         ax.set_title(name)
         fig.tight_layout()
-        plt.show()
 
-        imp_df = feature_importance_df.groupby("column", as_index=False).mean()
-        imp_df = imp_df.sort_values("feature_importance", ascending=False)
-        imp_df = imp_df.query('feature_importance > 0')[["column", "feature_importance"]]  # remove importance = 0
+        # Calculate mean importance and filter
+        imp_df = feature_importance_df.group_by("column").agg(
+            pl.col("feature_importance").mean()
+        ).sort("feature_importance", descending=True).filter(
+            pl.col("feature_importance") > 0
+        )
 
+        os.makedirs(self.cfg.paths.reports, exist_ok=True)
         fig.savefig(os.path.join(self.cfg.paths.reports, f'{name}{self.run_name}_fig.png'), dpi=120)  # save figure
-        imp_df.to_csv(os.path.join(self.cfg.paths.reports, f'{name}{self.run_name}_df.csv'), index=False)  # save df
+        imp_df.write_csv(os.path.join(self.cfg.paths.reports, f'{name}{self.run_name}_df.csv'))  # save df
         return imp_df

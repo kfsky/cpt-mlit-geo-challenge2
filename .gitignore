@@ -172,3 +172,5 @@ multirun/*
 #.idea/
 
 notebooks
+wandb
+output
