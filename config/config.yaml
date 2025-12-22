@@ -3,6 +3,7 @@ defaults:
   - run: default
   - features: default
   - paths: default
+  - dtype: default
 
 exp_name: exp001
 target: money_room
@@ -11,71 +12,6 @@ train_csv: ${paths.input}/train.csv
 test_csv: ${paths.input}/test.csv
 chika_train_csv: ${paths.input}/train_area_value_data.csv
 chika_test_csv: ${paths.input}/test_area_value_data.csv
-
-# 型変換(特徴量作成時に必要なものを選択)
-dtype:
-  strings: # カテゴリ列（文字列化→カテゴリ化）
-    - building_id
-    - building_type
-    - building_structure
-    - building_land_chimoku
-    - building_area_kind
-    - land_youto
-    - land_toshi
-    - land_chisei
-    - land_area_kind
-    - land_setback_flg
-    - land_road_cond
-    - management_form
-    - management_association_flg
-    - reform_exterior
-    - reform_exterior_other
-    - reform_common_area
-    - unit_id
-    - reform_place
-    - reform_place_other
-    - reform_wet_area
-    - reform_wet_area_other
-    - reform_interior
-    - reform_interior_other
-    - addr2_name
-    - rosen_name1
-    - eki_name1
-    - bus_stop1
-    - rosen_name2
-    - eki_name2
-    - bus_stop2
-    - house_kanrinin
-    - snapshot_window_angle
-    - parking_kubun
-    - genkyo_code
-    - usable_status
-    - school_ele_name
-    - school_ele_code
-    - school_jun_name
-    - school_jun_code
-    - parking_keiyaku
-    - floor_plan_code
-    - bukken_type
-    - flg_investment
-    - madori_kind_all
-    - money_kyoueki_tax
-    - parking_money_tax
-    - money_hoshou_company
-
-  flags: # 補足の列に「二値（実質フラグ）」が書かれているものは 0/1 にマッピング
-    building_status:
-      1: 1
-      9: 0
-    land_setback_flg:
-      1: 0
-      2: 1
-    management_association_flg:
-      1: 0
-      2: 1
-    flg_new:
-      0: 0
-      1: 1
 
 hydra:
   run:

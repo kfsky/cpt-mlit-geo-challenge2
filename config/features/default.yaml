@@ -11,6 +11,10 @@ blocks:
       - unit_area_max
       - flg_new
       - area_value
+      - land_seigen_kokuchi_flag
+      - minato_flag
+      - shibuya_flag
+      - year_of_construction
 
   - _target_: src.features.features_blocks.CountEncodingBlock
     _partial_: true
@@ -41,6 +45,10 @@ blocks:
       - usable_status
       - parking_keiyaku
       - money_hoshou_company
+      - prefecture
+      - city
+      - build_floor_code
+      - post
 
   - _target_: src.features.features_blocks.OneHotEncodingBlock
     count_limit: 100
@@ -70,6 +78,7 @@ blocks:
       - genkyo_code
       - usable_status
       - parking_keiyaku
+      - prefecture
 
   - _target_: src.features.features_blocks.BuildYearBlock
     target_column: target_ym
@@ -92,85 +101,61 @@ blocks:
   - _target_: src.features.features_blocks.AggregationBlock
     _partial_: true
     key: mapping_group
-    agg_column: building_land_area
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
     agg_funcs: [mean, std, min, max]
 
   - _target_: src.features.features_blocks.AggregationBlock
     _partial_: true
-    key: mapping_group
-    agg_column: land_area_all
+    key: prefecture
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
     agg_funcs: [mean, std, min, max]
 
   - _target_: src.features.features_blocks.AggregationBlock
     _partial_: true
-    key: mapping_group
-    agg_column: building_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: total_floor_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: land_kenpei
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: land_youseki
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: balcony_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: unit_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: snapshot_land_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: snapshot_land_shidou
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: house_area
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: walk_distance1
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: walk_distance2
-    agg_funcs: [mean, std, min, max]
-
-  - _target_: src.features.features_blocks.AggregationBlock
-    _partial_: true
-    key: mapping_group
-    agg_column: empty_number
+    key: city
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
     agg_funcs: [mean, std, min, max]
 
   # ArithmeticCrossBlock: col_fe間の四則演算
@@ -214,3 +199,45 @@ blocks:
   - _target_: src.features.features_blocks.ArithmeticCrossBlock
     column1: unit_area
     column2: money_kyoueki
+  
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: house_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: walk_distance1
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: parking_money
+
+  # DiffFromAggBlock: 元の値と集約統計量の差分
+  - _target_: src.features.features_blocks.DiffFromAggBlock
+    _partial_: true
+    key: mapping_group
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - all_cost
+      - walk_distance1
+      - walk_distance2
+      - empty_number
+    agg_funcs: [mean, std, min, max, median, var]

@@ -7,6 +7,7 @@ import wandb
 from hydra.utils import instantiate
 from omegaconf import DictConfig, OmegaConf
 from sklearn.metrics import mean_absolute_percentage_error
+from loguru import logger
 
 from src.core.utils import make_kf, result_plot, to_feature
 from src.models.model_lgbm import MyLGBMModel
@@ -109,6 +110,9 @@ def main(cfg: DictConfig):
     train_y = train[cfg.target].log1p()
     train_x = to_feature(train, process_blocks, is_train=True)
     test_x = to_feature(test, process_blocks)
+
+    logger.info(f"train_x shape: {train_x.shape}")
+    logger.info(f"test_x shape: {test_x.shape}")
 
     # set model
     model = MyLGBMModel

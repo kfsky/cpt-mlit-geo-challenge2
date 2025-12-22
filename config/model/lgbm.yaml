@@ -1,4 +1,4 @@
-n_estimators: 20000
+n_estimators: 100000
 objective: regression
 metric: mape
 learning_rate: 0.05

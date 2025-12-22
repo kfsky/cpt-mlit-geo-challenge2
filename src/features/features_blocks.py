@@ -86,13 +86,19 @@ class AggregationBlock(BaseBlock):
         self,
         whole_df: pl.DataFrame,
         key: str,
-        agg_column: str,
-        agg_funcs=None,
-        fillna=None,
+        agg_columns: list[str] | None = None,
+        agg_column: str | None = None,
+        agg_funcs: list[str] | None = None,
+        fillna: float | None = None,
     ):
         self.whole_df = whole_df
         self.key = key
-        self.agg_column = agg_column
+        if agg_columns is not None:
+            self.agg_columns = agg_columns
+        elif agg_column is not None:
+            self.agg_columns = [agg_column]
+        else:
+            raise ValueError("agg_columns or agg_column must be specified")
         self.agg_funcs = agg_funcs if agg_funcs is not None else ["mean"]
         self.fillna = fillna
 
@@ -102,28 +108,103 @@ class AggregationBlock(BaseBlock):
     def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
         df = self.whole_df
         if self.fillna is not None:
-            df = df.with_columns(pl.col(self.agg_column).fill_null(self.fillna))
+            df = df.with_columns([
+                pl.col(col).fill_null(self.fillna) for col in self.agg_columns
+            ])
 
         agg_exprs = []
-        column_names = []
-        for agg_func in self.agg_funcs:
-            col_name = f"GP_{self.agg_column}@{self.key}_{agg_func}"
-            column_names.append(col_name)
-            if agg_func == "mean":
-                agg_exprs.append(pl.col(self.agg_column).mean().alias(col_name))
-            elif agg_func == "sum":
-                agg_exprs.append(pl.col(self.agg_column).sum().alias(col_name))
-            elif agg_func == "min":
-                agg_exprs.append(pl.col(self.agg_column).min().alias(col_name))
-            elif agg_func == "max":
-                agg_exprs.append(pl.col(self.agg_column).max().alias(col_name))
-            elif agg_func == "std":
-                agg_exprs.append(pl.col(self.agg_column).std().alias(col_name))
-            elif agg_func == "count":
-                agg_exprs.append(pl.len().alias(col_name))
+        for agg_col in self.agg_columns:
+            for agg_func in self.agg_funcs:
+                col_name = f"GP_{agg_col}@{self.key}_{agg_func}"
+                if agg_func == "mean":
+                    agg_exprs.append(pl.col(agg_col).mean().alias(col_name))
+                elif agg_func == "sum":
+                    agg_exprs.append(pl.col(agg_col).sum().alias(col_name))
+                elif agg_func == "min":
+                    agg_exprs.append(pl.col(agg_col).min().alias(col_name))
+                elif agg_func == "max":
+                    agg_exprs.append(pl.col(agg_col).max().alias(col_name))
+                elif agg_func == "std":
+                    agg_exprs.append(pl.col(agg_col).std().alias(col_name))
+                elif agg_func == "count":
+                    agg_exprs.append(pl.len().alias(col_name))
 
         group_df = df.group_by(self.key).agg(agg_exprs)
         output_df = input_df.select(self.key).join(group_df, on=self.key, how="left").drop(self.key)
+        return output_df
+
+
+class DiffFromAggBlock(BaseBlock):
+    """元の値と集約統計量の差分を計算するBlock"""
+
+    def __init__(
+        self,
+        whole_df: pl.DataFrame,
+        key: str,
+        agg_columns: list[str] | None = None,
+        agg_column: str | None = None,
+        agg_funcs: list[str] | None = None,
+        fillna: float | None = None,
+    ):
+        self.whole_df = whole_df
+        self.key = key
+        if agg_columns is not None:
+            self.agg_columns = agg_columns
+        elif agg_column is not None:
+            self.agg_columns = [agg_column]
+        else:
+            raise ValueError("agg_columns or agg_column must be specified")
+        self.agg_funcs = agg_funcs if agg_funcs is not None else ["mean"]
+        self.fillna = fillna
+
+    def fit(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        return self.transform(input_df)
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        df = self.whole_df
+        if self.fillna is not None:
+            df = df.with_columns([
+                pl.col(col).fill_null(self.fillna) for col in self.agg_columns
+            ])
+
+        agg_exprs = []
+        agg_col_names = []
+        for agg_col in self.agg_columns:
+            for agg_func in self.agg_funcs:
+                col_name = f"_agg_{agg_col}_{agg_func}"
+                agg_col_names.append((agg_col, agg_func, col_name))
+                if agg_func == "mean":
+                    agg_exprs.append(pl.col(agg_col).mean().alias(col_name))
+                elif agg_func == "sum":
+                    agg_exprs.append(pl.col(agg_col).sum().alias(col_name))
+                elif agg_func == "min":
+                    agg_exprs.append(pl.col(agg_col).min().alias(col_name))
+                elif agg_func == "max":
+                    agg_exprs.append(pl.col(agg_col).max().alias(col_name))
+                elif agg_func == "std":
+                    agg_exprs.append(pl.col(agg_col).std().alias(col_name))
+                elif agg_func == "median":
+                    agg_exprs.append(pl.col(agg_col).median().alias(col_name))
+                elif agg_func == "var":
+                    agg_exprs.append(pl.col(agg_col).var().alias(col_name))
+
+        group_df = df.group_by(self.key).agg(agg_exprs)
+
+        # input_dfにインデックスを付与して行順序を保持
+        cols_to_keep = [self.key] + self.agg_columns
+        input_with_idx = input_df.select(cols_to_keep).with_row_index("__idx__")
+        joined_df = input_with_idx.join(group_df, on=self.key, how="left")
+        joined_df = joined_df.sort("__idx__").drop("__idx__")
+
+        # 差分を計算
+        diff_exprs = []
+        for agg_col, agg_func, temp_col_name in agg_col_names:
+            diff_col_name = f"DIFF_{agg_col}@{self.key}_{agg_func}"
+            diff_exprs.append(
+                (pl.col(agg_col) - pl.col(temp_col_name)).alias(diff_col_name)
+            )
+
+        output_df = joined_df.select(diff_exprs)
         return output_df
 
 
