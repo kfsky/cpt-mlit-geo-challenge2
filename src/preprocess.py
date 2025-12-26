@@ -11,6 +11,7 @@ class Preprocessor:
     def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
         """前処理パイプラインを実行"""
         df = input_df.clone()
+        df = self._remove_outliers(df)
         df = self._extract_prefectures(df)
         df = self._convert_flags(df)
         df = self._convert_strings(df)
@@ -157,4 +158,8 @@ class Preprocessor:
             .alias("shibuya_flag")
         )
 
+        return df
+
+    def _remove_outliers(self, df: pl.DataFrame) -> pl.DataFrame:
+        df = df.filter(pl.col("house_area")>=10)
         return df

@@ -10,7 +10,7 @@ import polars as pl
 import seaborn as sns
 import tensorflow as tf
 from matplotlib_venn import venn2
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, GroupKFold
 from tqdm import tqdm
 
 
@@ -102,6 +102,14 @@ def make_kf(train_x, train_y, n_splits, random_state=71):
     return list(kf.split(x, y))
 
 
+def make_gkf(train_x, train_y, n_splits, groups, random_state=71):
+    gkf = GroupKFold(n_splits=n_splits)
+    x = train_x.to_numpy() if hasattr(train_x, 'to_numpy') else train_x
+    y = train_y.to_numpy() if hasattr(train_y, 'to_numpy') else train_y
+    g = groups.to_numpy() if hasattr(groups, 'to_numpy') else groups
+    return list(gkf.split(x, y, g))
+
+
 def result_plot(train_y, oof, cfg):
     name = "result"
     fig, ax = plt.subplots(figsize=(8, 8))
@@ -116,3 +124,33 @@ def result_plot(train_y, oof, cfg):
     fig.tight_layout()
     fig.savefig(os.path.join(cfg.paths.reports, f'{name}.png'), dpi=120)
     plt.show()
+
+
+def scatter_plot(train_y, oof, cfg, name="scatter"):
+    """予測値と目的変数の散布図を作成して保存する"""
+    fig, ax = plt.subplots(figsize=(8, 8))
+
+    # polars SeriesをnumPy配列に変換
+    y_data = train_y.to_numpy() if hasattr(train_y, 'to_numpy') else train_y
+    oof_data = oof if isinstance(oof, np.ndarray) else np.array(oof)
+
+    # 散布図
+    ax.scatter(y_data, oof_data, alpha=0.5, s=10)
+
+    # 対角線（理想的な予測）
+    min_val = min(y_data.min(), oof_data.min())
+    max_val = max(y_data.max(), oof_data.max())
+    ax.plot([min_val, max_val], [min_val, max_val], 'r--', label='ideal', linewidth=2)
+
+    ax.set_xlabel("Actual")
+    ax.set_ylabel("Predicted")
+    ax.legend()
+    ax.grid(True)
+    ax.set_title(name)
+    ax.set_aspect('equal', adjustable='box')
+
+    fig.tight_layout()
+    fig.savefig(os.path.join(cfg.paths.reports, f'{name}.png'), dpi=120)
+    plt.show()
+
+

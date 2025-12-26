@@ -9,8 +9,9 @@ from omegaconf import DictConfig, OmegaConf
 from sklearn.metrics import mean_absolute_percentage_error
 from loguru import logger
 
-from src.core.utils import make_kf, result_plot, to_feature
+from src.core.utils import make_kf, result_plot, to_feature, seed_everything
 from src.models.model_lgbm import MyLGBMModel
+from src.postprocess import PostProcessor
 from src.preprocess import Preprocessor
 from src.runner import exp_env
 from src.runner.runner import Runner
@@ -53,22 +54,28 @@ def build_process_blocks(cfg, whole_df):
 
 
 # create submission
-def create_submission(preds, cfg):
+def create_submission(preds, cfg, is_postprocessed=False):
     import numpy as np
     sample_sub = pl.read_csv(
         os.path.join(cfg.paths.input, "sample_submit.csv"),
         has_header=False,
         new_columns=["id", cfg.target]
     )
-    # predsはlog1p変換済みなのでexpm1で戻す
-    preds_original = np.expm1(preds)
-    post_preds = [0 if x < 0 else x for x in preds_original]
+    if is_postprocessed:
+        # 後処理済みの場合はそのまま使用
+        post_preds = [0 if x < 0 else x for x in preds]
+    else:
+        # predsはlog1p変換済みなのでexpm1で戻す
+        preds_original = np.expm1(preds)
+        post_preds = [0 if x < 0 else x for x in preds_original]
     sample_sub = sample_sub.with_columns(pl.Series(cfg.target, post_preds))
     sample_sub.write_csv(os.path.join(cfg.paths.submission, f'{cfg.exp_name}.csv'), include_header=False)
 
 
 @hydra.main(version_base=None, config_path="../config", config_name="config")
 def main(cfg: DictConfig):
+    # set seed
+    seed_everything(cfg.seed)
     _cwd = hydra.utils.get_original_cwd()
 
     wandb_api_key = os.environ.get("WANDB_API_KEY")
@@ -153,8 +160,12 @@ def main(cfg: DictConfig):
     runner.run_train_cv()
     runner.run_predict_cv()
 
+    # 後処理
+    postprocessor = PostProcessor(cfg, train_df)
+    final_preds = postprocessor.transform(test_df, runner.preds)
+
     # make_submission
-    create_submission(preds=runner.preds, cfg=cfg)
+    create_submission(preds=final_preds, cfg=cfg, is_postprocessed=True)
 
     # plot result
     result_plot(train_y=train_y, oof=runner.oof, cfg=cfg)

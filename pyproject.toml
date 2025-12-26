@@ -81,3 +81,9 @@ exclude = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "seaborn>=0.13.2",
+    "typer>=0.21.0",
+]
