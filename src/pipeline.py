@@ -9,7 +9,7 @@ from omegaconf import DictConfig, OmegaConf
 from sklearn.metrics import mean_absolute_percentage_error
 from loguru import logger
 
-from src.core.utils import make_kf, result_plot, to_feature, seed_everything
+from src.core.utils import result_plot, to_feature, seed_everything, make_gkf, scatter_plot
 from src.models.model_lgbm import MyLGBMModel
 from src.postprocess import PostProcessor
 from src.preprocess import Preprocessor
@@ -88,20 +88,61 @@ def main(cfg: DictConfig):
     exp_env.make_env(cfg)
 
     train_df = pl.read_csv(cfg.train_csv, infer_schema_length=100000)
+    train_df = train_df.with_columns(
+        pl.col("target_ym").cast(pl.String).str.slice(0, 4).cast(pl.Int32).alias("year"),
+        pl.col("land_youto").cast(pl.String)
+    )
     test_df = pl.read_csv(cfg.test_csv, infer_schema_length=100000)
+    test_df = test_df.with_columns(
+        pl.col("target_ym").cast(pl.String).str.slice(0, 4).cast(pl.Int32).alias("year"),
+        pl.col("land_youto").cast(pl.String)
+    )
+    test_len = test_df.height
 
     # 国土数値情報を結合
     train_chika_df = pl.read_csv(cfg.chika_train_csv)
     test_chika_df = pl.read_csv(cfg.chika_test_csv)
 
+    # 公地価データの読み込み
+    train_area_hist_df = pl.read_csv(cfg.chika_hist_train_csv)
+    train_area_hist_df = train_area_hist_df.unique(subset=["full_address", "land_youto", "year"])
+    test_area_hist_df = pl.read_csv(cfg.chika_hist_test_csv)
+    test_area_hist_df = test_area_hist_df.unique(subset=["full_address", "land_youto", "year"])
+
+    # 駅乗降客数の読み込み
+    train_station_user_df = pl.read_csv(cfg.station_user_train_csv, infer_schema_length=100000)
+    train_station_user_df = train_station_user_df.drop(
+        ["full_address","rosen_name1", "eki_name1", "rosen_name2", "eki_name2"]
+    )
+    test_station_user_df = pl.read_csv(cfg.station_user_test_csv, infer_schema_length=100000)
+    test_station_user_df = test_station_user_df.drop(
+        ["full_address","rosen_name1", "eki_name1", "rosen_name2", "eki_name2"]
+    )
+
     # concat
     train_df = pl.concat([train_df, train_chika_df[['area_value']]], how="horizontal")
     test_df = pl.concat([test_df, test_chika_df[['area_value']]], how="horizontal")
+    train_df = pl.concat([train_df, train_station_user_df], how="horizontal")
+    test_df = pl.concat([test_df, test_station_user_df], how="horizontal")
+
+    # 結合用にyearカラムを作成
+    train_df = train_df.with_columns(
+        pl.col("target_ym").cast(pl.String).str.slice(0, 4).cast(pl.Int64).alias("year")
+    )
+    test_df = test_df.with_columns(
+        pl.col("target_ym").cast(pl.String).str.slice(0, 4).cast(pl.Int64).alias("year")
+    )
+
+    # merge
+    train_df = train_df.join(train_area_hist_df, on=["full_address", "year", "land_youto"], how="left")
+    test_df = test_df.join(test_area_hist_df, on=["full_address", "year", "land_youto"], how="left")
+
+    assert test_df.height == test_len
 
     # 前処理・異常値処理
     preprocessor = Preprocessor(cfg)
-    train = preprocessor.transform(train_df)
-    test = preprocessor.transform(test_df)
+    train = preprocessor.transform(train_df, is_train=True)
+    test = preprocessor.transform(test_df, is_train=False)
 
     # trainとtestで型が異なるカラムをtrainの型に揃える
     common_cols = set(train.columns) & set(test.columns)
@@ -127,7 +168,8 @@ def main(cfg: DictConfig):
     # set run params (from config)
     run_params = {
         "metrics": mean_absolute_percentage_error,
-        "cv": make_kf,
+        "cv": make_gkf,
+        "groups": train["building_id"],
         "feature_select_method": cfg.run.feature_select_method,
         "feature_select_fold": cfg.run.feature_select_fold,
         "feature_select_num": cfg.run.feature_select_num,
@@ -169,6 +211,7 @@ def main(cfg: DictConfig):
 
     # plot result
     result_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
+    scatter_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
 
 
 if __name__ == "__main__":

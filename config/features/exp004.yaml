@@ -1,0 +1,305 @@
+blocks:
+  - _target_: src.features.features_blocks.ContinuousBlock
+    columns:
+      - total_floor_area
+      - building_area
+      - floor_count
+      - basement_floor_count
+      - building_land_area
+      - land_area_all
+      - unit_area_min
+      - unit_area_max
+      - flg_new
+      - area_value
+      - land_seigen_kokuchi_flag
+      - minato_flag
+      - shibuya_flag
+      - year_of_construction
+      - walk_distance1
+      - walk_distance2
+      - area_value_1y_ago
+      - area_value_2y_ago
+      - area_value_3y_ago
+      - station_users_latest_1
+      - station_users_1y_ago_1
+      - station_users_2y_ago_1
+      - station_users_3y_ago_1
+      - station_users_latest_2
+      - station_users_1y_ago_2
+      - station_users_2y_ago_2
+      - station_users_3y_ago_2
+
+  - _target_: src.features.features_blocks.CountEncodingBlock
+    _partial_: true
+    columns:
+      - building_type
+      - building_structure
+      - building_land_chimoku
+      - land_youto
+      - land_toshi
+      - land_chisei
+      - land_area_kind
+      - land_road_cond
+      - building_area_kind
+      - management_form
+      - reform_exterior
+      - floor_plan_code
+      - reform_wet_area
+      - reform_interior
+      - bukken_type
+      - flg_investment
+      - house_kanrinin
+      - snapshot_window_angle
+      - madori_kind_all
+      - money_kyoueki_tax
+      - parking_money_tax
+      - parking_kubun
+      - genkyo_code
+      - usable_status
+      - parking_keiyaku
+      - money_hoshou_company
+      - prefecture
+      - city
+      - build_floor_code
+      - post
+
+  - _target_: src.features.features_blocks.OneHotEncodingBlock
+    count_limit: 100
+    columns:
+      - building_type
+      - building_structure
+      - building_land_chimoku
+      - land_youto
+      - land_toshi
+      - land_chisei
+      - land_area_kind
+      - land_road_cond
+      - building_area_kind
+      - management_form
+      - reform_exterior
+      - floor_plan_code
+      - reform_wet_area
+      - reform_interior
+      - bukken_type
+      - flg_investment
+      - house_kanrinin
+      - snapshot_window_angle
+      - madori_kind_all
+      - money_kyoueki_tax
+      - parking_money_tax
+      - parking_kubun
+      - genkyo_code
+      - usable_status
+      - parking_keiyaku
+      - prefecture
+
+  - _target_: src.features.features_blocks.BuildYearBlock
+    target_column: target_ym
+    build_column: year_built
+
+  - _target_: src.features.features_blocks.UsableDateBlock
+
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_common_area_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_exterior_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_wet_area_date
+  - _target_: src.features.features_blocks.DiffDateBlock
+    column: reform_interior_date
+
+  # mapping_groupでの集約特徴量
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: mapping_group
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
+      - area_value
+      - area_value_1y_ago
+      - area_value_2y_ago
+      - area_value_3y_ago
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: prefecture
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
+      - area_value
+      - area_value_1y_ago
+      - area_value_2y_ago
+      - area_value_3y_ago
+    agg_funcs: [mean, std, min, max]
+
+  - _target_: src.features.features_blocks.AggregationBlock
+    _partial_: true
+    key: city
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - walk_distance1
+      - walk_distance2
+      - empty_number
+      - area_value
+      - area_value_1y_ago
+      - area_value_2y_ago
+      - area_value_3y_ago
+    agg_funcs: [mean, std, min, max]
+
+  # ArithmeticCrossBlock: col_fe間の四則演算
+  # col_fe = ['house_area',  'walk_distance1', 'parking_money', 'unit_area', 'money_kyoueki']
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: walk_distance1
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: parking_money
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: house_area
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: parking_money
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: walk_distance1
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: parking_money
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: parking_money
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: unit_area
+    column2: money_kyoueki
+  
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: unit_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: money_kyoueki
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: house_area
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: walk_distance1
+
+  - _target_: src.features.features_blocks.ArithmeticCrossBlock
+    column1: year_of_construction
+    column2: parking_money
+
+  # DiffFromAggBlock: 元の値と集約統計量の差分
+  - _target_: src.features.features_blocks.DiffFromAggBlock
+    _partial_: true
+    key: mapping_group
+    agg_columns:
+      - building_land_area
+      - land_area_all
+      - building_area
+      - total_floor_area
+      - land_kenpei
+      - land_youseki
+      - balcony_area
+      - unit_area
+      - snapshot_land_area
+      - snapshot_land_shidou
+      - house_area
+      - all_cost
+      - walk_distance1
+      - walk_distance2
+      - empty_number
+    agg_funcs: [mean, std, min, max, median, var]
+
+  # GrowthRateBlock: 成長率と差分の計算
+  # 公地価の成長率（1年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: area_value
+    past_column: area_value_1y_ago
+    operations: [rate, diff]
+
+  # 公地価の成長率（3年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: area_value
+    past_column: area_value_3y_ago
+    operations: [rate, diff]
+
+  # 駅乗降客数の成長率（駅1・1年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: station_users_latest_1
+    past_column: station_users_1y_ago_1
+    operations: [rate, diff]
+
+  # 駅乗降客数の成長率（駅1・3年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: station_users_latest_1
+    past_column: station_users_3y_ago_1
+    operations: [rate, diff]
+
+  # 駅乗降客数の成長率（駅2・1年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: station_users_latest_2
+    past_column: station_users_1y_ago_2
+    operations: [rate, diff]
+
+  # 駅乗降客数の成長率（駅2・3年）
+  - _target_: src.features.features_blocks.GrowthRateBlock
+    current_column: station_users_latest_2
+    past_column: station_users_3y_ago_2
+    operations: [rate, diff]

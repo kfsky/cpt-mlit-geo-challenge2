@@ -8,10 +8,11 @@ class Preprocessor:
     def __init__(self, cfg: DictConfig):
         self.cfg = cfg
 
-    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+    def transform(self, input_df: pl.DataFrame, is_train: bool = True) -> pl.DataFrame:
         """前処理パイプラインを実行"""
         df = input_df.clone()
-        df = self._remove_outliers(df)
+        if is_train:
+            df = self._remove_outliers(df)
         df = self._extract_prefectures(df)
         df = self._convert_flags(df)
         df = self._convert_strings(df)

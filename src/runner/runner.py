@@ -51,6 +51,7 @@ class Runner:
         self.cv = self.run_params["cv"]
         self.metrics = run_params["metrics"]
         self.seeds = run_params["seeds"] if run_params["seeds"] is not None else [71]
+        self.groups = run_params.get("groups", None)
         self.oof = None
         self.preds = None
         self.use_wandb = use_wandb
@@ -72,7 +73,7 @@ class Runner:
         if self.use_wandb:
             wandb.init(
                 project=cfg.exp_name,
-                name=self.run_name,
+                name=self.exp_name,
                 config={
                     "model_name": model.__name__,
                     "metrics": run_params['metrics'].__name__,
@@ -188,7 +189,10 @@ class Runner:
     def load_index_fold(self, seed, i_fold):
         train_y = self.load_y_train()
         train_x = self.load_x_train()
-        fold = self.cv(train_x, train_y, self.folds, seed)
+        if self.groups is not None:
+            fold = self.cv(train_x, train_y, self.folds, self.groups, seed)
+        else:
+            fold = self.cv(train_x, train_y, self.folds, seed)
         return fold[i_fold]
 
     def load_x_train(self) -> pl.DataFrame:
@@ -245,7 +249,10 @@ class Runner:
         train_y = self.features["train_y"]
 
         feature_importance_dfs = []
-        fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
+        if self.groups is not None:
+            fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"], self.groups)
+        else:
+            fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
         for i, (tr_idx, va_idx) in enumerate(fold_idx):
             print(f"fold {i} >>>>>")
             tr_x, va_x = train_x[tr_idx].to_pandas(), train_x[va_idx].to_pandas()
@@ -275,7 +282,10 @@ class Runner:
         train_x = self.features["train_x"]
         train_y = self.features["train_y"]
         feature_importance_dfs = []
-        fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
+        if self.groups is not None:
+            fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"], self.groups)
+        else:
+            fold_idx = self.cv(train_x, train_y, self.run_params["feature_select_fold"])
         for i, (tr_idx, va_idx) in enumerate(fold_idx):
             print(f"fold {i} >>>>>")
             tr_x, va_x = train_x[tr_idx].to_pandas(), train_x[va_idx].to_pandas()

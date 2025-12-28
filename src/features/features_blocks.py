@@ -342,3 +342,37 @@ class ArithmeticCrossBlock(BaseBlock):
                 output_cols.append((col1 / (col2 + 1e-15)).alias(col_name))
 
         return input_df.select(output_cols)
+
+
+class GrowthRateBlock(BaseBlock):
+    """時系列データの成長率と差分を計算するBlock"""
+
+    def __init__(
+        self,
+        current_column: str,
+        past_column: str,
+        operations: list[str] | None = None,
+        epsilon: float = 1e-10,
+    ):
+        self.current_column = current_column
+        self.past_column = past_column
+        self.operations = operations if operations else ["rate", "diff"]
+        self.epsilon = epsilon
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        current = pl.col(self.current_column)
+        past = pl.col(self.past_column)
+
+        output_cols = []
+
+        for op in self.operations:
+            if op == "rate":
+                col_name = f"GROWTH_RATE_{self.current_column}_vs_{self.past_column}"
+                output_cols.append(
+                    ((current - past) / (past.abs() + self.epsilon)).alias(col_name)
+                )
+            elif op == "diff":
+                col_name = f"GROWTH_DIFF_{self.current_column}_vs_{self.past_column}"
+                output_cols.append((current - past).alias(col_name))
+
+        return input_df.select(output_cols)

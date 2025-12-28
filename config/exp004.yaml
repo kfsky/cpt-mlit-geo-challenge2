@@ -1,0 +1,26 @@
+defaults:
+  - model: lgbm
+  - run: default
+  - features: exp004
+  - paths: default
+  - dtype: default
+
+exp_name: exp004
+target: money_room
+seed: 71
+run_name: _${target}
+train_csv: ${paths.input}/train.csv
+test_csv: ${paths.input}/test.csv
+chika_train_csv: ${paths.input}/train_area_value_data.csv
+chika_test_csv: ${paths.input}/test_area_value_data.csv
+chika_hist_train_csv: ${paths.input}/train_area_value_hist.csv
+chika_hist_test_csv: ${paths.input}/test_area_value_hist.csv
+station_user_train_csv: ${paths.input}/train_station_users.csv
+station_user_test_csv: ${paths.input}/test_station_users.csv
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/output/hydra_logs/${now:%Y-%m-%d}/${now:%H-%M-%S}
+  sweep:
+    dir: ${hydra:runtime.cwd}/output/hydra_logs/${now:%Y-%m-%d}
+    subdir: ${now:%H-%M-%S}
