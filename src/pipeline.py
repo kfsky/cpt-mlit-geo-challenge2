@@ -11,6 +11,7 @@ from loguru import logger
 
 from src.core.utils import result_plot, to_feature, seed_everything, make_gkf, scatter_plot
 from src.models.model_lgbm import MyLGBMModel
+from src.models.model_cb import MyCatRegressor
 from src.postprocess import PostProcessor
 from src.preprocess import Preprocessor
 from src.runner import exp_env
@@ -162,8 +163,11 @@ def main(cfg: DictConfig):
     logger.info(f"train_x shape: {train_x.shape}")
     logger.info(f"test_x shape: {test_x.shape}")
 
-    # set model
-    model = MyLGBMModel
+    # set model based on config (detect by parameter keys)
+    if "iterations" in cfg.model:
+        model = MyCatRegressor
+    else:
+        model = MyLGBMModel
 
     # set run params (from config)
     run_params = {

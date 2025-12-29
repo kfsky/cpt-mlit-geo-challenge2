@@ -174,3 +174,4 @@ multirun/*
 notebooks
 wandb
 output
+catboost_info

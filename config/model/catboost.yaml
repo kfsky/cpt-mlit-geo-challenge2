@@ -1,0 +1,11 @@
+iterations: 100000
+loss_function: MAPE
+eval_metric: MAPE
+learning_rate: 0.05
+depth: 7
+l2_leaf_reg: 0.1
+min_data_in_leaf: 5
+thread_count: -1
+task_type: GPU
+devices: "0"
+verbose: 0

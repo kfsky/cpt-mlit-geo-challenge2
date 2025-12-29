@@ -1,10 +1,4 @@
-"""
-Internal Regression による予測値の補間スクリプト
-
-同一building_id内でのbuilding_id + room_floor + unit_areaベースの補間を行う。
-pipeline.py → postprocess.py → interpolate.py の順で実行することを想定。
-"""
-
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +8,15 @@ import typer
 from scipy import stats
 from sklearn.linear_model import LinearRegression
 from tqdm import tqdm
+
+
+@dataclass
+class InterpolationResult:
+    """補間結果を格納するデータクラス"""
+
+    submission: pl.DataFrame  # 補間後の submission
+    full_match_ids: dict[int, float]  # Full Match で埋められた ID と値
+    regression_ids: dict[int, float]  # 回帰補間で埋められた ID と値（R² >= 0.8 のみ）
 
 # カラム名定数
 COL_BUILDING_ID = "building_id"
@@ -86,9 +89,19 @@ def interpolate_predictions(
     train: pl.DataFrame,
     test: pl.DataFrame,
     submission: pl.DataFrame,
-) -> pl.DataFrame:
-    """Internal Regressionによる予測値の補間"""
+    r2_threshold: float = 0.8,
+) -> InterpolationResult:
+    """Internal Regressionによる予測値の補間
 
+    Args:
+        train: 訓練データ
+        test: テストデータ
+        submission: 予測結果
+        r2_threshold: 回帰補間で使用する R² スコアの閾値
+
+    Returns:
+        InterpolationResult: 補間結果（submission, full_match_ids, regression_ids）
+    """
     # trainとtestで共通のbuilding_idを特定
     train_ids = set(train.select(COL_BUILDING_ID).unique().to_series().to_list())
     test_ids = set(test.select(COL_BUILDING_ID).unique().to_series().to_list())
@@ -109,8 +122,12 @@ def interpolate_predictions(
     )
     _test = test.select(["id"] + MATCH_COLS + ["pred"]).join(train_mini, on=MATCH_COLS, how="left")
 
-    # Full Matchで埋められた数
-    full_match_count = _test.select(pl.col(COL_TARGET).is_not_null().sum()).item()
+    # Full Matchで埋められたIDと値を取得
+    full_match_df = _test.filter(pl.col(COL_TARGET).is_not_null()).select(["id", COL_TARGET])
+    full_match_ids: dict[int, float] = {
+        row[0]: row[1] for row in full_match_df.iter_rows()
+    }
+    full_match_count = len(full_match_ids)
     logger.info(f"Full Match count: {full_match_count}")
 
     # Full Matchで埋まらなかったもののみ回帰補間対象
@@ -140,6 +157,8 @@ def interpolate_predictions(
 
     # 補間結果を蓄積する辞書（id -> y_test）
     interpolated_results: dict[int, float] = {}
+    # 回帰補間で R² >= r2_threshold の結果のみを蓄積
+    regression_results: dict[int, float] = {}
 
     # Xy_all を building_id でグループ化して辞書にキャッシュ
     Xy_all_np = Xy_all.to_numpy()
@@ -205,7 +224,11 @@ def interpolate_predictions(
                             x_train_reg_valid = x_train_reg[valid_mask, :]
                             y_valid = y[valid_mask]
                             reg = LinearRegression().fit(x_train_reg_valid, y_valid)
+                            r2_score = reg.score(x_train_reg_valid, y_valid)
                             y_test = reg.predict(x_test_reg)[0]
+                            # R² >= r2_threshold の場合のみ回帰補間として記録
+                            if r2_score >= r2_threshold:
+                                regression_results[int(this_id)] = y_test
 
                     if y_test is None:
                         # 2点補間
@@ -281,10 +304,13 @@ def interpolate_predictions(
 
                         if y_valid[np.argmax(areas_valid)] >= y_valid[np.argmin(areas_valid)]:
                             reg = LinearRegression().fit(x_train_valid, y_valid)
+                            r2_score = reg.score(x_train_valid, y_valid)
 
-                            if reg.score(x_train_valid, y_valid) > 0.8:
+                            if r2_score >= r2_threshold:
                                 if min(areas_fplan) * 0.85 <= this_area <= max(areas_fplan) * 1.15:
                                     y_test = reg.predict(x_test_reg)[0]
+                                    # R² >= r2_threshold の場合のみ回帰補間として記録
+                                    regression_results[int(this_id)] = y_test
 
                     if y_test is None and this_area >= 70 and np.sum(match_fplan) > 0:
                         nearest = np.argmin(abs(this_area - areas_fplan))
@@ -301,6 +327,7 @@ def interpolate_predictions(
             interpolated_count += 1
 
     logger.info(f"Interpolated count: {interpolated_count}")
+    logger.info(f"Regression (R² >= {r2_threshold}) count: {len(regression_results)}")
 
     # 結果をsubmissionに反映（補間結果のみを適用）
     result = submission.clone()
@@ -326,7 +353,11 @@ def interpolate_predictions(
     total_updated = full_match_count + interpolated_count
     logger.info(f"Total updated: {total_updated}")
 
-    return result
+    return InterpolationResult(
+        submission=result,
+        full_match_ids=full_match_ids,
+        regression_ids={k: v for k, v in regression_results.items() if not np.isnan(v)},
+    )
 
 
 @app.command()
@@ -355,11 +386,79 @@ def main(
     logger.info(f"Test shape: {test.shape}")
     logger.info(f"Submission shape: {submission.shape}")
 
-    result = interpolate_predictions(train, test, submission)
+    interp_result = interpolate_predictions(train, test, submission)
 
     # 保存（ヘッダーなし）
-    result.write_csv(output_path, include_header=False)
+    interp_result.submission.write_csv(output_path, include_header=False)
     logger.info(f"Saved to: {output_path}")
+
+
+@app.command()
+def pseudo_label(
+    train_csv: str = typer.Option("inputs/train.csv", help="訓練データCSVパス"),
+    test_csv: str = typer.Option("inputs/test.csv", help="テストデータCSVパス"),
+    submission_csv: str = typer.Option(..., help="予測結果CSVパス（ヘッダーなし: id, pred）"),
+    output_csv: str = typer.Option(..., help="出力CSVパス（擬似ラベル付きデータ）"),
+    r2_threshold: float = typer.Option(0.8, help="回帰補間で使用する R² スコアの閾値"),
+) -> None:
+    """擬似ラベル作成: Full Match + 回帰補間で穴埋めできたレコードを train.csv と同じ形式で出力"""
+    logger.info("Loading data for pseudo label generation...")
+    logger.info(f"train: {train_csv}")
+    logger.info(f"test: {test_csv}")
+    logger.info(f"submission: {submission_csv}")
+    logger.info(f"R² threshold: {r2_threshold}")
+
+    train, test, submission = load_data(train_csv, test_csv, submission_csv)
+
+    logger.info(f"Train shape: {train.shape}")
+    logger.info(f"Test shape: {test.shape}")
+    logger.info(f"Submission shape: {submission.shape}")
+
+    # 補間処理を実行
+    interp_result = interpolate_predictions(train, test, submission, r2_threshold=r2_threshold)
+
+    # Full Match と回帰補間で埋められた ID を統合
+    pseudo_label_ids: dict[int, float] = {}
+    pseudo_label_ids.update(interp_result.full_match_ids)
+    pseudo_label_ids.update(interp_result.regression_ids)
+
+    logger.info(f"Full Match count: {len(interp_result.full_match_ids)}")
+    logger.info(f"Regression (R² >= {r2_threshold}) count: {len(interp_result.regression_ids)}")
+    logger.info(f"Total pseudo label count: {len(pseudo_label_ids)}")
+
+    if len(pseudo_label_ids) == 0:
+        logger.warning("No pseudo labels generated. Exiting.")
+        return
+
+    # test.csv から該当レコードを抽出
+    pseudo_label_id_list = list(pseudo_label_ids.keys())
+    test_filtered = test.filter(pl.col("id").is_in(pseudo_label_id_list))
+
+    # money_room 列を追加（id に対応する補間値を設定）
+    pseudo_label_df = pl.DataFrame({
+        "id": pseudo_label_id_list,
+        COL_TARGET: [pseudo_label_ids[i] for i in pseudo_label_id_list],
+    })
+    test_with_target = test_filtered.join(pseudo_label_df, on="id", how="left")
+
+    # train.csv のカラム順を取得
+    train_columns = train.columns
+
+    # test.csv から id 列を削除し、train.csv と同じカラム順に並べ替え
+    # test には id 列があるが train には無い
+    test_with_target = test_with_target.drop("id")
+
+    # train.csv に存在するカラムのみを選択（順序も合わせる）
+    available_columns = [col for col in train_columns if col in test_with_target.columns]
+    result = test_with_target.select(available_columns)
+
+    logger.info(f"Output shape: {result.shape}")
+    logger.info(f"Output columns: {result.columns}")
+
+    # 保存
+    output_path = Path(output_csv)
+    result.write_csv(output_path)
+    logger.info(f"Saved pseudo labels to: {output_path}")
 
 
 if __name__ == "__main__":

@@ -117,7 +117,6 @@ class Runner:
         model.fit(tr_x, tr_y, va_x, va_y)
 
         va_pred = model.predict(va_x)
-        # 25の倍数にする処理をいれてスコア算出（スコア算出のみ）
         score = self.get_score(np.expm1(va_y), np.expm1(va_pred))
         logger.info(f"{self.exp_run_name} - SEED:{seed}, FOLD:{i_fold} >>> {score:.4f}")
 
@@ -149,7 +148,6 @@ class Runner:
             preds = np.concatenate(preds, axis=0)
             preds = preds[order]
             preds_seeds.append(preds)
-            # 25の倍数にする処理をいれてスコア算出
             score = self.get_score(np.expm1(train_y.to_numpy()), np.expm1(preds))
             logger.info(f'{self.exp_run_name} = SEED:{seed} - score: {score:.4f}')
 

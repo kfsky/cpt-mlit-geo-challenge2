@@ -1,0 +1,52 @@
+# @package _global_
+defaults:
+  - /dtype: default
+  - _self_
+
+exp_name: stacking_exp002
+target: money_room
+seed: 71
+
+# スタッキング対象の実験リスト
+base_experiments:
+  - exp004
+  - exp005
+  - exp006
+
+# グループ化カラム（任意のカラムを指定可能）
+group_column: prefecture
+
+# Ridge回帰パラメータ
+ridge:
+  alpha: 1.0
+  fit_intercept: true
+
+# CV設定
+cv:
+  folds: 3
+  seeds:
+    - 71
+
+# 未知グループへのフォールバック戦略 (global or nearest)
+fallback_strategy: global
+
+# パス設定
+paths:
+  input: ${hydra:runtime.cwd}/inputs
+  output: ${hydra:runtime.cwd}/output/${exp_name}
+  submission: ${hydra:runtime.cwd}/output/${exp_name}/submission
+  feature: ${hydra:runtime.cwd}/output/${exp_name}/feature
+  notebook: ${hydra:runtime.cwd}/output/${exp_name}/notebook
+  exp: ${hydra:runtime.cwd}/output/${exp_name}/exp
+  preds: ${hydra:runtime.cwd}/output/${exp_name}/preds
+  cols: ${hydra:runtime.cwd}/output/${exp_name}/cols
+  trained: ${hydra:runtime.cwd}/output/${exp_name}/trained
+  reports: ${hydra:runtime.cwd}/output/${exp_name}/reports
+
+# 入力データパス
+train_csv: ${paths.input}/train.csv
+test_csv: ${paths.input}/test.csv
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/output/hydra_logs/${now:%Y-%m-%d}/${now:%H-%M-%S}
