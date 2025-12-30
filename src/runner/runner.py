@@ -72,8 +72,8 @@ class Runner:
         # save wandb
         if self.use_wandb:
             wandb.init(
-                project=cfg.exp_name,
-                name=self.exp_name,
+                project="cpt-mlit-geo-challenge2",
+                name=cfg.exp_name,
                 config={
                     "model_name": model.__name__,
                     "metrics": run_params['metrics'].__name__,

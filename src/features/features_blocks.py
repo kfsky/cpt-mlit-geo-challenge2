@@ -376,3 +376,64 @@ class GrowthRateBlock(BaseBlock):
                 output_cols.append((current - past).alias(col_name))
 
         return input_df.select(output_cols)
+
+
+class WardPotentialBlock(BaseBlock):
+    """各市区町村の重心からの逆距離（ポテンシャル）を計算するBlock"""
+
+    def __init__(
+        self,
+        whole_df: pl.DataFrame,
+        city_column: str = "city",
+        lon_column: str = "lon",
+        lat_column: str = "lat",
+        epsilon: float = 1e-10,
+    ):
+        self.whole_df = whole_df
+        self.city_column = city_column
+        self.lon_column = lon_column
+        self.lat_column = lat_column
+        self.epsilon = epsilon
+        self._city_centroids: dict[str, tuple[float, float]] = {}
+
+    def fit(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        """各市区町村の重心座標を計算"""
+        df = self.whole_df
+
+        self._city_centroids = {}
+        centroids = (
+            df.filter(
+                pl.col(self.lon_column).is_not_null() &
+                pl.col(self.lat_column).is_not_null()
+            )
+            .group_by(self.city_column)
+            .agg([
+                pl.col(self.lon_column).mean().alias("centroid_lon"),
+                pl.col(self.lat_column).mean().alias("centroid_lat"),
+            ])
+        )
+
+        for row in centroids.iter_rows(named=True):
+            self._city_centroids[row[self.city_column]] = (
+                row["centroid_lon"],
+                row["centroid_lat"],
+            )
+
+        return self.transform(input_df)
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        """各市区町村の重心からの逆距離を計算"""
+        if not self._city_centroids:
+            return pl.DataFrame()
+
+        potential_exprs = []
+        for city_code, (center_lon, center_lat) in self._city_centroids.items():
+            col_name = f"POTENTIAL_{city_code}"
+            dist_expr = (
+                (pl.col(self.lon_column) - center_lon).pow(2) +
+                (pl.col(self.lat_column) - center_lat).pow(2)
+            ).sqrt()
+            potential_expr = (1.0 / (dist_expr + self.epsilon)).alias(col_name)
+            potential_exprs.append(potential_expr)
+
+        return input_df.select(potential_exprs)

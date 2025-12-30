@@ -159,6 +159,18 @@ class Preprocessor:
             .alias("shibuya_flag")
         )
 
+        # 23区のフラグ
+        # prefectureが"13"かつ、cityの下3桁が"101"〜"123"の範囲
+        df = df.with_columns(
+            pl.when(
+                (pl.col("prefecture") == "13")
+                & (pl.col("city").str.slice(2, 3).cast(pl.Int32).is_between(101, 123))
+            ).then(pl.lit(1))
+            .otherwise(pl.lit(0))
+            .cast(pl.Int8)
+            .alias("tokyo_23ku_flag")
+        )
+
         return df
 
     def _remove_outliers(self, df: pl.DataFrame) -> pl.DataFrame:

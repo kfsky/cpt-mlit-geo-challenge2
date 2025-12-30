@@ -138,6 +138,53 @@ def main(cfg: DictConfig):
     train_df = train_df.join(train_area_hist_df, on=["full_address", "year", "land_youto"], how="left")
     test_df = test_df.join(test_area_hist_df, on=["full_address", "year", "land_youto"], how="left")
 
+    # --- area_value欠損補完（land_youto不一致の場合はNoDataの値で埋める） ---
+    feat_cols = ["area_value_latest", "area_value_1y_ago", "area_value_2y_ago", "area_value_3y_ago"]
+
+    # NoData参照テーブル作成
+    train_area_nodata = (
+        train_area_hist_df
+        .filter(pl.col("land_youto") == "NoData")
+        .select(["year", "full_address"] + feat_cols)
+        .group_by(["year", "full_address"])
+        .agg([pl.col(c).mean() for c in feat_cols])
+    )
+    test_area_nodata = (
+        test_area_hist_df
+        .filter(pl.col("land_youto") == "NoData")
+        .select(["year", "full_address"] + feat_cols)
+        .group_by(["year", "full_address"])
+        .agg([pl.col(c).mean() for c in feat_cols])
+    )
+
+    # NoData値を横付け
+    train_df = train_df.join(
+        train_area_nodata.rename({c: f"{c}_nodata" for c in feat_cols}),
+        on=["year", "full_address"],
+        how="left"
+    )
+    test_df = test_df.join(
+        test_area_nodata.rename({c: f"{c}_nodata" for c in feat_cols}),
+        on=["year", "full_address"],
+        how="left"
+    )
+
+    # 欠損補完
+    need_fill_expr = pl.all_horizontal([pl.col(c).is_null() for c in feat_cols])
+    for c in feat_cols:
+        train_df = train_df.with_columns(
+            pl.when(need_fill_expr).then(pl.col(f"{c}_nodata")).otherwise(pl.col(c)).alias(c)
+        )
+        test_df = test_df.with_columns(
+            pl.when(need_fill_expr).then(pl.col(f"{c}_nodata")).otherwise(pl.col(c)).alias(c)
+        )
+
+    # 作業列削除
+    nodata_cols = [f"{c}_nodata" for c in feat_cols]
+    train_df = train_df.drop(nodata_cols)
+    test_df = test_df.drop(nodata_cols)
+    # --- area_value欠損補完 ここまで ---
+
     assert test_df.height == test_len
 
     # 前処理・異常値処理
