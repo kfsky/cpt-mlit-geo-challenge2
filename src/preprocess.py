@@ -50,6 +50,9 @@ class Preprocessor:
         output_df = output_df.with_columns(
             (pl.col("post") + "_" + pl.col("floor_plan_code")).alias("mapping_group")
         )
+        output_df = output_df.with_columns(
+            (pl.col("floor_plan_code").cast(pl.Int64).alias("floor_plan_code_int"))
+        )
 
         output_df = output_df.with_columns(
             (pl.col("building_id").cast(pl.String) + "_" + pl.col("floor_plan_code").cast(pl.String))
@@ -65,11 +68,23 @@ class Preprocessor:
             ).alias("money_sonota")
         )
 
-        # all_cost: 各種費用の合計
+        # 税金込み計算: money_kyoueki_tax/parking_money_taxが"1"の場合、1.1倍
+        output_df = output_df.with_columns([
+            pl.when(pl.col("money_kyoueki_tax") == "1")
+            .then(pl.col("money_kyoueki").fill_null(0) * 1.1)
+            .otherwise(pl.col("money_kyoueki").fill_null(0))
+            .alias("money_kyoueki"),
+            pl.when(pl.col("parking_money_tax") == "1")
+            .then(pl.col("parking_money").fill_null(0) * 1.1)
+            .otherwise(pl.col("parking_money").fill_null(0))
+            .alias("parking_money"),
+        ])
+
+        # all_cost: 各種費用の合計（税込み後の値を使用）
         output_df = output_df.with_columns(
             (
-                pl.col("money_kyoueki").fill_null(0)
-                + pl.col("parking_money").fill_null(0)
+                pl.col("money_kyoueki")
+                + pl.col("parking_money")
                 + pl.col("money_sonota").fill_null(0)
                 + pl.col("money_shuuzen").fill_null(0)
                 + pl.col("money_shuuzenkikin").fill_null(0)
@@ -169,6 +184,14 @@ class Preprocessor:
             .otherwise(pl.lit(0))
             .cast(pl.Int8)
             .alias("tokyo_23ku_flag")
+        )
+
+        # stacking_region: 東京23区はcity、それ以外はprefecture
+        df = df.with_columns(
+            pl.when(pl.col("tokyo_23ku_flag") == 1)
+            .then(pl.col("city"))
+            .otherwise(pl.col("prefecture"))
+            .alias("stacking_region")
         )
 
         return df

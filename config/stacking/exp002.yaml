@@ -16,19 +16,11 @@ base_experiments:
 # グループ化カラム（任意のカラムを指定可能）
 group_column: prefecture
 
-# Ridge回帰パラメータ
-ridge:
-  alpha: 1.0
-  fit_intercept: true
-
-# CV設定
-cv:
-  folds: 3
-  seeds:
-    - 71
-
-# 未知グループへのフォールバック戦略 (global or nearest)
-fallback_strategy: global
+# Stratified Stacking設定
+stratified_alpha: 10.0
+stratified_r2_threshold: 0.5
+min_group_size: 10
+use_cv: true
 
 # パス設定
 paths:

@@ -1,3 +1,4 @@
+import gc
 import os
 
 import matplotlib.pyplot as plt
@@ -55,6 +56,8 @@ class Runner:
         self.oof = None
         self.preds = None
         self.use_wandb = use_wandb
+        self._target_norm_by = cfg.get("target_normalize_by", None)
+        self._house_area_train = features.get("house_area_train", None)
 
         # save log
         logger.info(f'exp_name : {cfg.exp_name}')
@@ -86,10 +89,30 @@ class Runner:
     def build_model(self, seed, i_fold):
         model_name = f'{self.cfg.paths.trained}/SEED{seed}_FOLD{i_fold}{self.run_name}'
 
-        if "random_state" in self.model_params:
-            self.model_params["random_state"] = seed
+        # copy params per build to avoid cross-seed mutation
+        params = dict(self.model_params)
 
-        model = self.model(name=model_name, params=self.model_params, fit_params=self.fit_params)
+        # set common seed keys if present
+        if "random_state" in params:
+            params["random_state"] = seed
+        if "random_seed" in params:
+            params["random_seed"] = seed
+        if "seed" in params:
+            params["seed"] = seed
+
+        # LightGBM specific optional seeds if provided
+        for k in ("feature_fraction_seed", "bagging_seed", "data_random_seed"):
+            if k in params:
+                params[k] = seed
+
+        # If not provided, try to set a sensible default by model type
+        model_name_cls = self.model.__name__.lower()
+        if "cat" in model_name_cls and "random_seed" not in params:
+            params["random_seed"] = seed
+        if "lgbm" in model_name_cls and "random_state" not in params:
+            params["random_state"] = seed
+
+        model = self.model(name=model_name, params=params, fit_params=self.fit_params)
         return model
 
     # get_score
@@ -99,6 +122,19 @@ class Runner:
         else:
             raise NotImplementedError
         return score
+
+    def _inverse_transform_target(self, y, indices=None):
+        """目的変数を元スケールに逆変換（面積正規化時はhouse_areaを掛け戻す）"""
+        z = np.expm1(y)
+        if self._target_norm_by == "house_area":
+            if self._house_area_train is None:
+                raise ValueError("house_area_train is required for target normalization")
+            if indices is None:
+                ha = self._house_area_train.to_numpy()
+            else:
+                ha = self._house_area_train[indices].to_numpy()
+            z = z * ha
+        return z
 
     # foldごとの学習を行う関数>>だからidxを返り値に入れている
     def train_fold(self, seed, i_fold):
@@ -117,7 +153,10 @@ class Runner:
         model.fit(tr_x, tr_y, va_x, va_y)
 
         va_pred = model.predict(va_x)
-        score = self.get_score(np.expm1(va_y), np.expm1(va_pred))
+        score = self.get_score(
+            self._inverse_transform_target(va_y, va_idx),
+            self._inverse_transform_target(va_pred, va_idx)
+        )
         logger.info(f"{self.exp_run_name} - SEED:{seed}, FOLD:{i_fold} >>> {score:.4f}")
 
         if self.use_wandb:
@@ -143,16 +182,25 @@ class Runner:
                 scores.append(score)
                 preds.append(va_pred)
 
+                del model
+                gc.collect()
+
             va_idxes = np.concatenate(va_idxes)
             order = np.argsort(va_idxes)
             preds = np.concatenate(preds, axis=0)
             preds = preds[order]
             preds_seeds.append(preds)
-            score = self.get_score(np.expm1(train_y.to_numpy()), np.expm1(preds))
+            score = self.get_score(
+                self._inverse_transform_target(train_y.to_numpy()),
+                self._inverse_transform_target(preds)
+            )
             logger.info(f'{self.exp_run_name} = SEED:{seed} - score: {score:.4f}')
 
         oof = np.median(preds_seeds, axis=0)  # maeなので変更
-        score = self.get_score(np.expm1(train_y.to_numpy()), np.expm1(oof))
+        score = self.get_score(
+            self._inverse_transform_target(train_y.to_numpy()),
+            self._inverse_transform_target(oof)
+        )
         Serializer.dump(oof, f'{self.cfg.paths.preds}/oof{self.run_name}.pkl')
         logger.info(f'{self.exp_run_name} - end training cv - score: {score:.4f}')
 
@@ -266,6 +314,9 @@ class Runner:
             })
             feature_importance_dfs.append(_df)
 
+            del model, tr_x, va_x, tr_y, va_y
+            gc.collect()
+
         feature_importance_df = pl.concat(feature_importance_dfs)
         imp_df = self._get_importance_df(feature_importance_df, name)
         return imp_df
@@ -306,6 +357,9 @@ class Runner:
                 'fold': [i + 1] * len(train_x.columns)
             })
             feature_importance_dfs.append(_df)
+
+            del model, tr_x, va_x, tr_y, va_y, result
+            gc.collect()
 
         feature_importance_df = pl.concat(feature_importance_dfs)
         imp_df = self._get_importance_df(feature_importance_df, name)

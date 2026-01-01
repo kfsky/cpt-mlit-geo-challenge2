@@ -374,6 +374,71 @@ class GrowthRateBlock(BaseBlock):
             elif op == "diff":
                 col_name = f"GROWTH_DIFF_{self.current_column}_vs_{self.past_column}"
                 output_cols.append((current - past).alias(col_name))
+            elif op == "ratio":
+                col_name = f"RATIO_{self.current_column}_vs_{self.past_column}"
+                output_cols.append(
+                    (current / (past.abs() + self.epsilon)).alias(col_name)
+                )
+
+        return input_df.select(output_cols)
+
+
+class StationUsersSumBlock(BaseBlock):
+    """2駅の乗降客数を合計し、トレンド特徴量を計算するBlock"""
+
+    def __init__(
+        self,
+        latest_cols: tuple[str, str] | None = None,
+        lag_cols: dict[str, tuple[str, str]] | None = None,
+        operations: list[str] | None = None,
+        epsilon: float = 1e-10,
+    ):
+        self.latest_cols = latest_cols or ("station_users_latest_1", "station_users_latest_2")
+        self.lag_cols = lag_cols or {
+            "1y": ("station_users_1y_ago_1", "station_users_1y_ago_2"),
+            "2y": ("station_users_2y_ago_1", "station_users_2y_ago_2"),
+            "3y": ("station_users_3y_ago_1", "station_users_3y_ago_2"),
+        }
+        self.operations = operations or ["sum", "diff", "ratio", "rate"]
+        self.epsilon = epsilon
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        output_cols = []
+
+        # 最新の合計
+        latest_sum = (
+            pl.col(self.latest_cols[0]).fill_null(0) +
+            pl.col(self.latest_cols[1]).fill_null(0)
+        )
+
+        if "sum" in self.operations:
+            output_cols.append(latest_sum.alias("station_users_latest_sum"))
+
+        # 各ラグ期間の合計とトレンド
+        for lag_tag, (col1, col2) in self.lag_cols.items():
+            lag_sum = (
+                pl.col(col1).fill_null(0) +
+                pl.col(col2).fill_null(0)
+            )
+
+            if "sum" in self.operations:
+                output_cols.append(lag_sum.alias(f"station_users_{lag_tag}_ago_sum"))
+
+            if "diff" in self.operations:
+                col_name = f"station_users_sum_diff_{lag_tag}"
+                output_cols.append((latest_sum - lag_sum).alias(col_name))
+
+            if "ratio" in self.operations:
+                col_name = f"station_users_sum_ratio_{lag_tag}"
+                output_cols.append(
+                    (latest_sum / (lag_sum.abs() + self.epsilon)).alias(col_name)
+                )
+
+            if "rate" in self.operations:
+                col_name = f"station_users_sum_growth_{lag_tag}"
+                output_cols.append(
+                    ((latest_sum - lag_sum) / (lag_sum.abs() + self.epsilon)).alias(col_name)
+                )
 
         return input_df.select(output_cols)
 
@@ -437,3 +502,93 @@ class WardPotentialBlock(BaseBlock):
             potential_exprs.append(potential_expr)
 
         return input_df.select(potential_exprs)
+
+
+class MultiLabelEncodingBlock(BaseBlock):
+    """'/'区切りのマルチラベルカラムをワンホット展開するBlock"""
+
+    def __init__(
+        self,
+        column: str,
+        whole_df: pl.DataFrame,
+        separator: str = "/",
+        count_limit: int = 100,
+    ):
+        self.column = column
+        self.whole_df = whole_df
+        self.separator = separator
+        self.count_limit = count_limit
+        self.labels_: list[str] = []
+
+    def fit(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        """全データから全ユニークラベルを抽出し、出現頻度でフィルタリング"""
+        all_values = (
+            self.whole_df.select(self.column)
+            .to_series()
+            .cast(pl.String)
+            .fill_null("")
+            .str.split(self.separator)
+            .explode()
+        )
+        all_values = all_values.filter(all_values != "")
+
+        value_counts = all_values.value_counts()
+
+        self.labels_ = (
+            value_counts
+            .filter(pl.col("count") >= self.count_limit)
+            .select(self.column)
+            .to_series()
+            .to_list()
+        )
+
+        return self.transform(input_df)
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        """各ラベルの存在を0/1でエンコード"""
+        if not self.labels_:
+            return pl.DataFrame()
+
+        col_series = (
+            input_df.select(self.column)
+            .to_series()
+            .cast(pl.String)
+            .fill_null("")
+        )
+
+        output_cols = []
+        for label in self.labels_:
+            col_name = f"{self.column}_{label}"
+            escaped_sep = self.separator.replace("/", r"\/")
+            escaped_label = label.replace(".", r"\.").replace("(", r"\(").replace(")", r"\)")
+            pattern = f"(^|{escaped_sep}){escaped_label}($|{escaped_sep})"
+            output_cols.append(
+                col_series.str.contains(pattern)
+                .cast(pl.UInt8)
+                .alias(col_name)
+            )
+
+        return pl.DataFrame(output_cols)
+
+
+class PolynomialBlock(BaseBlock):
+    """多項式特徴量を生成するBlock"""
+
+    def __init__(
+        self,
+        column: str,
+        degrees: list[int] | None = None,
+    ):
+        self.column = column
+        self.degrees = degrees if degrees is not None else [2]
+
+    def transform(self, input_df: pl.DataFrame) -> pl.DataFrame:
+        output_cols = []
+
+        for degree in self.degrees:
+            col_name = f"POLY_{self.column}_deg{degree}"
+            output_cols.append(
+                pl.col(self.column).pow(degree).alias(col_name)
+            )
+
+        return input_df.select(output_cols)

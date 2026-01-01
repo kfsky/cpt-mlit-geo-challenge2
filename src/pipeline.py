@@ -9,7 +9,7 @@ from omegaconf import DictConfig, OmegaConf
 from sklearn.metrics import mean_absolute_percentage_error
 from loguru import logger
 
-from src.core.utils import result_plot, to_feature, seed_everything, make_gkf, scatter_plot
+from src.core.utils import result_plot, to_feature, seed_everything, make_gkf, scatter_plot, reduce_memory_usage_pl
 from src.models.model_lgbm import MyLGBMModel
 from src.models.model_cb import MyCatRegressor
 from src.postprocess import PostProcessor
@@ -18,6 +18,31 @@ from src.runner import exp_env
 from src.runner.runner import Runner
 
 load_dotenv()
+
+
+def make_target(train: pl.DataFrame, cfg: DictConfig) -> pl.Series:
+    """目的変数（log1p済み）を返す"""
+    if cfg.target == "money_room" and cfg.get("target_normalize_by") == "house_area":
+        return (train["money_room"] / train["house_area"]).log1p()
+    return train[cfg.target].log1p()
+
+
+def build_outlier_mask(y: pl.Series, cfg: DictConfig) -> pl.Series:
+    """外れ値判定（目的変数計算後）"""
+    if cfg.target == "money_room" and cfg.get("target_normalize_by") == "house_area":
+        # log1p(money_room / house_area) <= 8 を除外
+        return y > 8.0
+    # それ以外は全件有効
+    return pl.Series([True] * y.len())
+
+
+def compute_target_and_mask(
+    train: pl.DataFrame, cfg: DictConfig
+) -> tuple[pl.Series, pl.Series]:
+    """目的変数と外れ値マスクを返す"""
+    y = make_target(train, cfg)
+    valid_mask = build_outlier_mask(y, cfg)
+    return y, valid_mask
 
 
 def build_process_blocks(cfg, whole_df):
@@ -202,11 +227,25 @@ def main(cfg: DictConfig):
 
     process_blocks = build_process_blocks(cfg, whole_df)
 
-    # create train_x, train_y, test_x
-    train_y = train[cfg.target].log1p()
+    # 目的変数と外れ値マスクを計算
+    train_y, valid_mask = compute_target_and_mask(train, cfg)
+
+    # 外れ値除去
+    removed_count = int((~valid_mask).sum())
+    if removed_count > 0:
+        logger.info(f"Removed {removed_count} rows by target normalization outlier rule (log1p(price_per_area) <= 8)")
+        train = train.filter(valid_mask)
+        train_y = train_y.filter(valid_mask)
+
+    # create train_x, test_x
     train_x = to_feature(train, process_blocks, is_train=True)
     test_x = to_feature(test, process_blocks)
 
+    # メモリ使用量削減
+    train_x = reduce_memory_usage_pl(train_x, "train_x")
+    test_x = reduce_memory_usage_pl(test_x, "test_x")
+
+    logger.info(f"train_y shape: {train_y.shape}")
     logger.info(f"train_x shape: {train_x.shape}")
     logger.info(f"test_x shape: {test_x.shape}")
 
@@ -238,7 +277,8 @@ def main(cfg: DictConfig):
     features = {
         "train_x": train_x,
         "test_x": test_x,
-        "train_y": train_y
+        "train_y": train_y,
+        "house_area_train": train["house_area"],
     }
 
     # run model

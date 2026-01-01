@@ -1,18 +1,20 @@
 import os
 
 import hydra
+import numpy as np
 import polars as pl
 from loguru import logger
 from omegaconf import DictConfig
 
 from src.core.utils import result_plot, scatter_plot, seed_everything
+from src.postprocess import PostProcessor
 from src.preprocess import Preprocessor
 from src.runner import exp_env
 from src.stacking import (
-    GroupedStackingRunner,
     create_submission,
     load_oof_predictions,
     load_test_predictions,
+    stratified_stacking,
 )
 
 
@@ -59,25 +61,60 @@ def main(cfg: DictConfig):
     logger.info(f"Stacked features shape (train): {train_stacked.shape}")
     logger.info(f"Stacked features shape (test): {test_stacked.shape}")
 
+    # ベースモデル間の相関係数を計算
+    train_stacked_np = train_stacked.to_numpy()
+    exp_names = list(cfg.base_experiments)
+    if len(exp_names) > 1:
+        corr_matrix = np.corrcoef(train_stacked_np.T)
+        logger.info("Base model correlations:")
+        for i in range(len(exp_names)):
+            for j in range(i + 1, len(exp_names)):
+                logger.info(f"  {exp_names[i]} vs {exp_names[j]}: {corr_matrix[i, j]:.4f}")
+
     # グループカラムを取得（前処理後のデータから）
     if group_column:
         train_groups = train[group_column]
         test_groups = test[group_column]
     else:
-        train_groups = None
-        test_groups = None
+        raise ValueError("group_column is required for stratified stacking")
 
-    # スタッキングを実行
-    runner = GroupedStackingRunner(cfg)
-    runner.run_train_cv(train_stacked, train_y, train_groups)
-    runner.run_predict(test_stacked, test_groups)
+    # Stratified Stacking（層化スタッキング）
+    oof_preds, test_preds = stratified_stacking(
+        train_stacked=train_stacked_np,
+        test_stacked=test_stacked.to_numpy(),
+        train_y=train_y,
+        train_groups=train_groups,
+        test_groups=test_groups,
+        cv_groups=train["building_id"],
+        alpha=cfg.get("stratified_alpha", 10.0),
+        r2_threshold=cfg.get("stratified_r2_threshold", 0.5),
+        min_group_size=cfg.get("min_group_size", 10),
+        use_cv=cfg.get("use_cv", True),
+    )
+
+    # 後処理前の予測値統計
+    logger.info(
+        f"Before postprocess: mean={test_preds.mean():.4f}, std={test_preds.std():.4f}, "
+        f"min={test_preds.min():.4f}, max={test_preds.max():.4f}"
+    )
+
+    # 後処理
+    postprocessor = PostProcessor(cfg, train)
+    preds_postprocessed = postprocessor.transform(test, test_preds)
+
+    # 後処理後の予測値統計
+    logger.info(
+        f"After postprocess: mean={preds_postprocessed.mean():.4f}, "
+        f"std={preds_postprocessed.std():.4f}, "
+        f"min={preds_postprocessed.min():.4f}, max={preds_postprocessed.max():.4f}"
+    )
 
     # 提出ファイル作成
-    create_submission(preds=runner.preds, cfg=cfg, is_postprocessed=False)
+    create_submission(preds=preds_postprocessed, cfg=cfg, is_postprocessed=True)
 
     # プロット生成
-    result_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
-    scatter_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
+    result_plot(train_y=train_y, oof=oof_preds, cfg=cfg)
+    scatter_plot(train_y=train_y, oof=oof_preds, cfg=cfg)
 
     logger.info(f"Stacking complete! Submission saved to {cfg.paths.submission}")
 
