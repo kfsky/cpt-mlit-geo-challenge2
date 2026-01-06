@@ -11,8 +11,9 @@ from src.postprocess import PostProcessor
 from src.preprocess import Preprocessor
 from src.runner import exp_env
 from src.stacking import (
+    compute_alignment_mask,
     create_submission,
-    load_oof_predictions,
+    load_oof_predictions_aligned,
     load_test_predictions,
     stratified_stacking,
 )
@@ -37,6 +38,12 @@ def main(cfg: DictConfig):
     train_df = pl.read_csv(cfg.train_csv, infer_schema_length=100000)
     test_df = pl.read_csv(cfg.test_csv, infer_schema_length=100000)
 
+    # アラインメントマスクを計算（前処理前の生データから）
+    alignment_mask = compute_alignment_mask(train_df)
+    logger.info(
+        f"Alignment mask: {int(alignment_mask.sum())}/{len(alignment_mask)} records kept"
+    )
+
     # 前処理（pipeline.pyと同じ処理）
     preprocessor = Preprocessor(cfg)
     train = preprocessor.transform(train_df, is_train=True)
@@ -51,11 +58,28 @@ def main(cfg: DictConfig):
     base_output_path = os.path.join(_cwd, "output")
     run_name = f"_{cfg.target}"
 
-    train_stacked = load_oof_predictions(
-        list(cfg.base_experiments), base_output_path, run_name
+    # 外部実験の設定を取得（生データと同じレコード数を持つ実験）
+    external_experiments = set(cfg.get("external_experiments", []))
+    if external_experiments:
+        logger.info(f"External experiments (will be aligned): {external_experiments}")
+
+    # log1p変換が必要な実験の設定を取得（予測値が元の価格スケールの場合）
+    require_log1p_experiments = set(cfg.get("require_log1p_experiments", []))
+    if require_log1p_experiments:
+        logger.info(f"Require log1p experiments: {require_log1p_experiments}")
+
+    train_stacked = load_oof_predictions_aligned(
+        exp_names=list(cfg.base_experiments),
+        base_path=base_output_path,
+        run_name=run_name,
+        alignment_mask=alignment_mask,
+        external_experiments=external_experiments,
     )
     test_stacked = load_test_predictions(
-        list(cfg.base_experiments), base_output_path, run_name
+        exp_names=list(cfg.base_experiments),
+        base_path=base_output_path,
+        run_name=run_name,
+        require_log1p_experiments=require_log1p_experiments,
     )
 
     logger.info(f"Stacked features shape (train): {train_stacked.shape}")

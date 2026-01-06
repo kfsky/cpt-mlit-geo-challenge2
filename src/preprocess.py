@@ -1,5 +1,6 @@
 import polars as pl
 from omegaconf import DictConfig
+from loguru import logger
 
 
 class Preprocessor:
@@ -13,6 +14,7 @@ class Preprocessor:
         df = input_df.clone()
         if is_train:
             df = self._remove_outliers(df)
+            df = self._fix_money_room(df)
         df = self._extract_prefectures(df)
         df = self._convert_flags(df)
         df = self._convert_strings(df)
@@ -197,5 +199,29 @@ class Preprocessor:
         return df
 
     def _remove_outliers(self, df: pl.DataFrame) -> pl.DataFrame:
-        df = df.filter(pl.col("house_area")>=10)
+        df = df.filter(pl.col("house_area") >= 10)
+        return df
+
+    def _fix_money_room(self, df: pl.DataFrame) -> pl.DataFrame:
+        """money_room値の異常値を修正
+
+        桁ずれなど異常なmoney_room値を持つレコードを正しい値に修正する。
+        """
+        df = df.with_columns(
+            pl.when(pl.col("building_id") == 143784)
+            .then(pl.lit(18800000))
+            .when(pl.col("building_id") == 129577)
+            .then(pl.lit(14400000))
+            .when(pl.col("building_id") == 211873)
+            .then(pl.lit(11380000))
+            .otherwise(pl.col("money_room"))
+            .alias("money_room")
+        )
+        # checkをする
+        check_ids = [143784, 129577, 211873]
+        for bid in check_ids:
+            val = df.filter(pl.col("building_id") == bid).select(pl.col("money_room"))["money_room"][0]
+            name = df.filter(pl.col("building_id") == bid).select(pl.col("building_name"))["building_name"][0]
+            logger.info(f"building_id: {bid} name: {name} money_room: {val}")
+            assert val in [18800000, 14400000, 11380000], f"money_room fix failed for building_id {bid}"
         return df

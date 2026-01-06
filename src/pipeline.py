@@ -2,6 +2,7 @@ import os
 
 import hydra
 from dotenv import load_dotenv
+import numpy as np
 import polars as pl
 import wandb
 from hydra.utils import instantiate
@@ -9,7 +10,10 @@ from omegaconf import DictConfig, OmegaConf
 from sklearn.metrics import mean_absolute_percentage_error
 from loguru import logger
 
-from src.core.utils import result_plot, to_feature, seed_everything, make_gkf, scatter_plot, reduce_memory_usage_pl
+from src.core.utils import (
+    result_plot, to_feature, seed_everything, make_gkf,
+    scatter_plot, reduce_memory_usage_pl, Serializer
+)
 from src.models.model_lgbm import MyLGBMModel
 from src.models.model_cb import MyCatRegressor
 from src.postprocess import PostProcessor
@@ -81,7 +85,6 @@ def build_process_blocks(cfg, whole_df):
 
 # create submission
 def create_submission(preds, cfg, is_postprocessed=False):
-    import numpy as np
     sample_sub = pl.read_csv(
         os.path.join(cfg.paths.input, "sample_submit.csv"),
         has_header=False,
@@ -249,6 +252,46 @@ def main(cfg: DictConfig):
     logger.info(f"train_x shape: {train_x.shape}")
     logger.info(f"test_x shape: {test_x.shape}")
 
+    # 元のtrain行数を記録（pseudo-label用）
+    n_original_train = train_x.height
+
+    # Pseudo-label処理
+    pseudo_cfg = cfg.get("pseudo_label", None)
+    if pseudo_cfg is not None and pseudo_cfg.get("enabled", False):
+        logger.info("=== Pseudo-label enabled ===")
+        pseudo_pred_path = pseudo_cfg.pred_path
+        pseudo_pred = Serializer.load(pseudo_pred_path)
+        pseudo_pred = np.asarray(pseudo_pred)
+        logger.info(f"Loaded pseudo predictions from {pseudo_pred_path}")
+        logger.info(f"  shape: {pseudo_pred.shape}, mean={pseudo_pred.mean():.4f}")
+
+        # test_xの型をtrain_xに揃える（reduce_memory_usageで異なる型になっている可能性があるため）
+        for col in test_x.columns:
+            if train_x.schema[col] != test_x.schema[col]:
+                test_x = test_x.with_columns(pl.col(col).cast(train_x.schema[col]))
+
+        # test_xをtrain_xに追加
+        train_x = pl.concat([train_x, test_x], how="vertical")
+
+        # pseudo targetを作成（exp016のpredをtargetとして使用）
+        pseudo_y = pl.Series(pseudo_pred)
+        train_y = pl.concat([train_y, pseudo_y])
+
+        # pseudo行用のダミーbuilding_id（ユニークな文字列）
+        pseudo_building_ids = pl.Series(
+            [f"pseudo_{i}" for i in range(test_x.height)]
+        )
+        train_building_id = pl.concat([train["building_id"], pseudo_building_ids])
+
+        # pseudo行用のダミーhouse_area（後処理用）
+        train_house_area = pl.concat([train["house_area"], test["house_area"]])
+
+        logger.info(f"After pseudo-label: train_x shape: {train_x.shape}")
+        logger.info(f"After pseudo-label: train_y shape: {train_y.shape}")
+    else:
+        train_building_id = train["building_id"]
+        train_house_area = train["house_area"]
+
     # set model based on config (detect by parameter keys)
     if "iterations" in cfg.model:
         model = MyCatRegressor
@@ -259,12 +302,13 @@ def main(cfg: DictConfig):
     run_params = {
         "metrics": mean_absolute_percentage_error,
         "cv": make_gkf,
-        "groups": train["building_id"],
+        "groups": train_building_id,
         "feature_select_method": cfg.run.feature_select_method,
         "feature_select_fold": cfg.run.feature_select_fold,
         "feature_select_num": cfg.run.feature_select_num,
         "folds": cfg.run.folds,
         "seeds": list(cfg.run.seeds),
+        "n_original_train": n_original_train,  # pseudo-label用
     }
 
     # set model params (from config)
@@ -278,7 +322,7 @@ def main(cfg: DictConfig):
         "train_x": train_x,
         "test_x": test_x,
         "train_y": train_y,
-        "house_area_train": train["house_area"],
+        "house_area_train": train_house_area,
     }
 
     # run model
@@ -301,8 +345,13 @@ def main(cfg: DictConfig):
     create_submission(preds=final_preds, cfg=cfg, is_postprocessed=True)
 
     # plot result
-    result_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
-    scatter_plot(train_y=train_y, oof=runner.oof, cfg=cfg)
+    # pseudo-label使用時は元のtrain_yのみでプロット
+    if runner.n_original_train is not None and runner.n_original_train < len(train_y):
+        train_y_plot = train_y[:runner.n_original_train]
+    else:
+        train_y_plot = train_y
+    result_plot(train_y=train_y_plot, oof=runner.oof, cfg=cfg)
+    scatter_plot(train_y=train_y_plot, oof=runner.oof, cfg=cfg)
 
 
 if __name__ == "__main__":

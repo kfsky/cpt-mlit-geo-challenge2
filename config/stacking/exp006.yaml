@@ -1,0 +1,52 @@
+# @package _global_
+defaults:
+  - /dtype: default
+  - _self_
+
+exp_name: stacking_exp006
+target: money_room
+seed: 71
+
+# スタッキング対象の実験リスト
+base_experiments:
+  - exp014
+  - exp013
+  - exp012
+  - aratake_best
+
+external_experiments:
+  - aratake_best
+
+# log1p変換が必要な実験（テスト予測が元の価格スケールの場合）
+require_log1p_experiments:
+  - aratake_best
+
+# グループ化カラム（任意のカラムを指定可能）
+group_column: stacking_region
+
+# Stratified Stacking設定
+stratified_alpha: 10.0
+stratified_r2_threshold: 0.5
+min_group_size: 10
+use_cv: true
+
+# パス設定
+paths:
+  input: ${hydra:runtime.cwd}/inputs
+  output: ${hydra:runtime.cwd}/output/${exp_name}
+  submission: ${hydra:runtime.cwd}/output/${exp_name}/submission
+  feature: ${hydra:runtime.cwd}/output/${exp_name}/feature
+  notebook: ${hydra:runtime.cwd}/output/${exp_name}/notebook
+  exp: ${hydra:runtime.cwd}/output/${exp_name}/exp
+  preds: ${hydra:runtime.cwd}/output/${exp_name}/preds
+  cols: ${hydra:runtime.cwd}/output/${exp_name}/cols
+  trained: ${hydra:runtime.cwd}/output/${exp_name}/trained
+  reports: ${hydra:runtime.cwd}/output/${exp_name}/reports
+
+# 入力データパス
+train_csv: ${paths.input}/train.csv
+test_csv: ${paths.input}/test.csv
+
+hydra:
+  run:
+    dir: ${hydra:runtime.cwd}/output/hydra_logs/${now:%Y-%m-%d}/${now:%H-%M-%S}

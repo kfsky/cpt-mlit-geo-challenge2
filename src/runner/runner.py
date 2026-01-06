@@ -53,6 +53,7 @@ class Runner:
         self.metrics = run_params["metrics"]
         self.seeds = run_params["seeds"] if run_params["seeds"] is not None else [71]
         self.groups = run_params.get("groups", None)
+        self.n_original_train = run_params.get("n_original_train", None)
         self.oof = None
         self.preds = None
         self.use_wandb = use_wandb
@@ -123,16 +124,28 @@ class Runner:
             raise NotImplementedError
         return score
 
-    def _inverse_transform_target(self, y, indices=None):
-        """目的変数を元スケールに逆変換（面積正規化時はhouse_areaを掛け戻す）"""
+    def _inverse_transform_target(self, y, indices=None, use_original_only=False):
+        """目的変数を元スケールに逆変換（面積正規化時はhouse_areaを掛け戻す）
+
+        Args:
+            y: 予測値または目的変数
+            indices: 使用するインデックス
+            use_original_only: Trueの場合、元のtrain行のみのhouse_areaを使用
+        """
         z = np.expm1(y)
         if self._target_norm_by == "house_area":
             if self._house_area_train is None:
                 raise ValueError("house_area_train is required for target normalization")
+
+            house_area = self._house_area_train
+            # Pseudo-label時: 元のtrain行のhouse_areaのみ使用
+            if use_original_only and self.n_original_train is not None:
+                house_area = house_area[:self.n_original_train]
+
             if indices is None:
-                ha = self._house_area_train.to_numpy()
+                ha = house_area.to_numpy()
             else:
-                ha = self._house_area_train[indices].to_numpy()
+                ha = house_area[indices].to_numpy()
             z = z * ha
         return z
 
@@ -169,6 +182,14 @@ class Runner:
         logger.info(f'{self.exp_run_name} ======= start training cv 🚀 =======')
         train_y = self.load_y_train()  # y_true
 
+        # Pseudo-label対応: スコア計算は元のtrain行のみで行う
+        n_original = self.n_original_train
+        if n_original is not None and n_original < len(train_y):
+            train_y_for_score = train_y[:n_original]
+            logger.info(f"Pseudo-label mode: scoring on {n_original} original train rows")
+        else:
+            train_y_for_score = train_y
+
         preds_seeds = []
         for seed in self.seeds:
             preds = []
@@ -190,16 +211,18 @@ class Runner:
             preds = np.concatenate(preds, axis=0)
             preds = preds[order]
             preds_seeds.append(preds)
+            use_orig = n_original is not None and n_original < len(train_y)
             score = self.get_score(
-                self._inverse_transform_target(train_y.to_numpy()),
-                self._inverse_transform_target(preds)
+                self._inverse_transform_target(train_y_for_score.to_numpy(), use_original_only=use_orig),
+                self._inverse_transform_target(preds, use_original_only=use_orig)
             )
             logger.info(f'{self.exp_run_name} = SEED:{seed} - score: {score:.4f}')
 
         oof = np.median(preds_seeds, axis=0)  # maeなので変更
+        use_orig = n_original is not None and n_original < len(train_y)
         score = self.get_score(
-            self._inverse_transform_target(train_y.to_numpy()),
-            self._inverse_transform_target(oof)
+            self._inverse_transform_target(train_y_for_score.to_numpy(), use_original_only=use_orig),
+            self._inverse_transform_target(oof, use_original_only=use_orig)
         )
         Serializer.dump(oof, f'{self.cfg.paths.preds}/oof{self.run_name}.pkl')
         logger.info(f'{self.exp_run_name} - end training cv - score: {score:.4f}')
@@ -235,11 +258,34 @@ class Runner:
     def load_index_fold(self, seed, i_fold):
         train_y = self.load_y_train()
         train_x = self.load_x_train()
-        if self.groups is not None:
-            fold = self.cv(train_x, train_y, self.folds, self.groups, seed)
+
+        # Pseudo-label対応: 元のtrain行のみでCV分割を行う
+        n_original = self.n_original_train
+        if n_original is not None and n_original < len(train_x):
+            # 元のtrain行のみでGroupKFold分割
+            original_x = train_x[:n_original]
+            original_y = train_y[:n_original]
+            original_groups = self.groups[:n_original] if self.groups is not None else None
+
+            if original_groups is not None:
+                fold = self.cv(original_x, original_y, self.folds, original_groups, seed)
+            else:
+                fold = self.cv(original_x, original_y, self.folds, seed)
+
+            tr_idx, va_idx = fold[i_fold]
+
+            # pseudo行のインデックス（n_original以降）を全てtrainに追加
+            pseudo_idx = np.arange(n_original, len(train_x))
+            tr_idx = np.concatenate([tr_idx, pseudo_idx])
+
+            return tr_idx, va_idx
         else:
-            fold = self.cv(train_x, train_y, self.folds, seed)
-        return fold[i_fold]
+            # 通常のCV分割（pseudo-labelなし）
+            if self.groups is not None:
+                fold = self.cv(train_x, train_y, self.folds, self.groups, seed)
+            else:
+                fold = self.cv(train_x, train_y, self.folds, seed)
+            return fold[i_fold]
 
     def load_x_train(self) -> pl.DataFrame:
         file_path = os.path.join(self.cfg.paths.cols, f"cols{self.run_name}.pkl")

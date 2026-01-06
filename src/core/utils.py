@@ -30,7 +30,31 @@ class Serializer:
 
     @classmethod
     def load(cls, path):
-        return joblib.load(path)
+        try:
+            return joblib.load(path)
+        except ModuleNotFoundError as e:
+            # NumPy 2.x互換性対応: numpy._core -> numpy.core へのリマップ
+            if "numpy._core" in str(e) or "numpy.core" in str(e):
+                import gzip
+                import pickle
+
+                # カスタムUnpicklerでNumPyモジュールパスをリマップ
+                class NumpyBackwardsCompatUnpickler(pickle.Unpickler):
+                    def find_class(self, module, name):
+                        # NumPy 2.x -> 1.x 互換性マッピング
+                        # numpy._core.* を numpy.core.* へリマップ
+                        if module.startswith("numpy._core"):
+                            module = module.replace("numpy._core", "numpy.core")
+                        return super().find_class(module, name)
+
+                # ファイルを読み込み、カスタムUnpicklerで復元
+                try:
+                    with gzip.open(path, "rb") as f:
+                        return NumpyBackwardsCompatUnpickler(f).load()
+                except gzip.BadGzipFile:
+                    with open(path, "rb") as f:
+                        return NumpyBackwardsCompatUnpickler(f).load()
+            raise
 
 
 # venn
